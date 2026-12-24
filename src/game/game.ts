@@ -50,7 +50,7 @@ export class Game {
   constructor(public w: World) {
     this.input = new Input(w.gl.domElement); this.player = new Player(this); this.player.init(); this.bul = new Ballistics(this); this.projs = new Projectiles(this); w.scene.add(this.supplyGroup);
     w.fx.onShell = p => { if (p.distanceToSquared(w.cam.position) < 64) this.audio.play('shell', { pos: p, gain: 0.25, rate: rand(0.8, 1.3) }); };
-    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.running && !this.paused && !this.dead && !this.victory && !this.input.touch) this.pause(); });
+    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.running && !this.paused && !this.dead && !this.victory) this.pause(); });
     const kick = () => { if (!this.paused) this.audio.kick(); }; addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('touchstart', kick, { passive: true });
   }
   settings(s: Settings) { this.sens = s.sens; this.fov = s.fov; this.bobK = s.bob; this.audio.setVolume(s.volume); this.w.setQuality(s.quality); this.w.dynRes = s.dynRes; this.w.setRes(s.res ?? 1); this.w.holdRes(5); }
