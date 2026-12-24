@@ -19,7 +19,7 @@ export function TouchControls({ game, onPause }: { game: Game; onPause: () => vo
       {stick && <div className="tjoy-knob" style={{ left: stick.x + stick.dx - 26, top: stick.y + stick.dy - 26 }} />}
       <span>MOVE</span>
     </div>
-    <div className="tlook" onPointerDown={lookDown} onPointerMove={lookMove} onPointerUp={lookUp} onPointerCancel={lookUp} onContextMenu={e => e.preventDefault()} />
+    <div className="tlook" onPointerDown={lookDown} onPointerMove={lookMove} onPointerUp={lookUp} onPointerCancel={lookUp} />
     <div className="tbtns">
       <Btn label="II" onDown={onPause} className="pause" />
       {aircraft ? <>
@@ -44,8 +44,6 @@ export function TouchControls({ game, onPause }: { game: Game; onPause: () => vo
         <Btn label="GRENADE" onDown={() => I.tap('KeyG')} />
         <Btn label="USE" onDown={() => I.tap('KeyF')} />
         <Btn label="WEAPON" onDown={() => I.tap('KeyY')} />
-        <Btn label="HEAL" onDown={() => I.tap('KeyH')} />
-        <Btn label="MAP" onDown={() => I.tap('KeyM')} />
         <Btn label="DRONE" onDown={() => I.tap('Digit8')} />
       </>}
     </div>
