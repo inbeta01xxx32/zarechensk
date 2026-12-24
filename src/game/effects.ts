@@ -95,14 +95,17 @@ export class Effects {
   /** size ≈ kilograms of filler; frag grenade 0.5, FPV 2, 152 mm 7 */
   blast(p: THREE.Vector3, size: number, ground: boolean) {
     const s = Math.cbrt(size) * 1.25, q = this.quality; const snow = U.uSnow.value > 0.5; const dr = snow ? 0.6 : 0.2, dg = snow ? 0.6 : 0.165, db = snow ? 0.62 : 0.125;
-    this.spawn(K.Flash, p.x, p.y + 0.4 * s, p.z, 0, 0, 0, 0.09, 4 * s, 7.5 * s, 14, 9, 4.5, 1, 0, 0, 1); for (let i = 0; i < 9 * q; i++) this.spawn(K.Fire, p.x + rand(-0.4, 0.4) * s, p.y + rand(0.1, 0.8) * s, p.z + rand(-0.4, 0.4) * s, rand(-5, 5) * s, rand(1, 7) * s, rand(-5, 5) * s, rand(0.16, 0.42), 0.8 * s, rand(1.6, 3) * s, 6, 2.6, 0.7, 0.9, 0, 5, 1);
+    const small = size < 1, fireK = small ? 0.45 : 1, smokeK = small ? 1.8 : 1;
+    this.spawn(K.Flash, p.x, p.y + 0.4 * s, p.z, 0, 0, 0, small ? 0.07 : 0.09, (small ? 2.2 : 4) * s, (small ? 4 : 7.5) * s, 14, 9, 4.5, 1, 0, 0, 1); for (let i = 0; i < Math.round(9 * q * fireK); i++) this.spawn(K.Fire, p.x + rand(-0.4, 0.4) * s, p.y + rand(0.1, 0.8) * s, p.z + rand(-0.4, 0.4) * s, rand(-5, 5) * s, rand(1, 7) * s, rand(-5, 5) * s, rand(0.16, 0.42), 0.8 * s, rand(1.6, 3) * s, 6, 2.6, 0.7, 0.9, 0, 5, 1);
     this.spawn(K.Ring, p.x, p.y + 0.5, p.z, 0, 0, 0, 0.16, 1 * s, 15 * s, 0.9, 0.9, 0.9, 0.18, 0, 0, 1);
+    if (size >= 2) this.spawn(K.Ring, p.x, p.y + 0.5, p.z, 0, 0, 0, 0.26, 1.4 * s, 24 * s, 0.7, 0.7, 0.7, 0.1, 0, 0, 1);
     if (ground) {
       for (let i = 0; i < 24 * q; i++) { const a = rand(6.28), k = rand(0.05, 0.42) * s; this.spawn(K.Dirt, p.x, p.y, p.z, Math.cos(a) * k * 11, rand(7, 19) * s, Math.sin(a) * k * 11, rand(1.1, 2.6), 0.5 * s, rand(1.3, 2.8) * s, dr, dg, db, 0.92, 9.8, 0.85, 0, 0.2); }
       for (let i = 0; i < 34 * q; i++) { const a = rand(6.28), k = rand(2, 11) * s; this.spawn(K.Chunk, p.x, p.y + 0.2, p.z, Math.cos(a) * k, rand(5, 17) * s, Math.sin(a) * k, rand(1.2, 3.2), rand(0.05, 0.2) * s, rand(0.05, 0.16) * s, dr * 0.7, dg * 0.7, db * 0.7, 1, 9.8, 0.12); }
-      for (let i = 0; i < 14 * q; i++) { const a = (i / 14) * 6.28 + rand(0.3), k = rand(4, 9) * s; this.spawn(K.Smoke2, p.x, p.y + 0.3, p.z, Math.cos(a) * k, rand(0.2, 1.2), Math.sin(a) * k, rand(1.6, 3.6), 0.8 * s, rand(2.8, 4.6) * s, dr * 2, dg * 2.05, db * 2.15, 0.42, -0.05, 2.6, 0, 0.7); }
+      for (let i = 0; i < Math.round(14 * q * smokeK); i++) { const a = (i / 14) * 6.28 + rand(0.3), k = rand(4, 9) * s; this.spawn(K.Smoke2, p.x, p.y + 0.3, p.z, Math.cos(a) * k, rand(0.2, 1.2), Math.sin(a) * k, rand(1.6, 3.6), 0.8 * s, rand(2.8, 4.6) * s, dr * 2, dg * 2.05, db * 2.15, 0.42, -0.05, 2.6, 0, 0.7); }
+      if (small) for (let i = 0; i < Math.round(12 * q); i++) this.spawn(K.Dirt, p.x, p.y, p.z, rand(-6, 6), rand(2, 7), rand(-6, 6), rand(0.6, 1.3), 0.4 * s, rand(1, 2.4) * s, dr, dg, db, 0.7, 9.8, 0.8, 0, 0.3);
     }
-    for (let i = 0; i < 15 * q; i++) this.spawn(i % 2 ? K.Smoke : K.Smoke2, p.x + rand(-0.6, 0.6) * s, p.y + rand(0.2, 1.6) * s, p.z + rand(-0.6, 0.6) * s, rand(-2.4, 2.4) * s, rand(1.5, 6.5) * s, rand(-2.4, 2.4) * s, rand(2.6, 6.5), 1 * s, rand(3.6, 6.8) * s, 0.2, 0.19, 0.18, 0.55, -0.35, 1.9, 0, 1, rand(0.05));
+    for (let i = 0; i < Math.round(15 * q * smokeK); i++) this.spawn(i % 2 ? K.Smoke : K.Smoke2, p.x + rand(-0.6, 0.6) * s, p.y + rand(0.2, 1.6) * s, p.z + rand(-0.6, 0.6) * s, rand(-2.4, 2.4) * s, rand(1.5, 6.5) * s, rand(-2.4, 2.4) * s, rand(2.6, 6.5), 1 * s, rand(3.6, 6.8) * s, 0.2, 0.19, 0.18, 0.55, -0.35, 1.9, 0, 1, rand(0.05));
     for (let i = 0; i < 22 * q; i++) { const a = rand(6.28), e = rand(-0.1, 1.4); this.spawn(K.Spark, p.x, p.y + 0.3, p.z, Math.cos(a) * Math.cos(e) * rand(14, 42), Math.sin(e) * rand(8, 32), Math.sin(a) * Math.cos(e) * rand(14, 42), rand(0.2, 0.75), 0.05, 0.02, 9, 4, 1, 1, 9.8, 1.6, 2); }
     U.uFlB.value.set(p.x, p.y + 1.6, p.z, 34 * s + 16); U.uFlBc.value.setRGB(125, 66, 26).multiplyScalar(s); this.lt2 = 0.07;
   }
