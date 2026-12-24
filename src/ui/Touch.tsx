@@ -14,7 +14,11 @@ export function TouchControls({ game, onPause }: { game: Game; onPause: () => vo
   const lookUp = (e: React.PointerEvent<HTMLDivElement>) => { if (e.pointerId === lookId.current) lookId.current = -1; };
   const Btn = ({ label, onDown, onUp, big = false, className = '' }: any) => <button className={'tbtn ' + (big ? 'big ' : '') + className} onPointerDown={e => { e.preventDefault(); onDown(); }} onPointerUp={e => { e.preventDefault(); onUp?.(); }} onPointerCancel={() => onUp?.()} onContextMenu={e => e.preventDefault()}>{label}</button>;
   return <div className="touch-ui">
-    <div className="tjoy" onPointerDown={joyDown} onPointerMove={joyMove} onPointerUp={joyUp} onPointerCancel={joyUp}>{stick && <><div className="tjoy-base" style={{ left: stick.x - 56, top: stick.y - 56 }} /><div className="tjoy-knob" style={{ left: stick.x + stick.dx - 26, top: stick.y + stick.dy - 26 }} /></>}<span>MOVE</span></div>
+    <div className="tjoy" onPointerDown={joyDown} onPointerMove={joyMove} onPointerUp={joyUp} onPointerCancel={joyUp}>
+      <div className="tjoy-base" style={{ left: (stick?.x ?? 96) - 56, top: (stick?.y ?? window.innerHeight - 150) - 56 }} />
+      {stick && <div className="tjoy-knob" style={{ left: stick.x + stick.dx - 26, top: stick.y + stick.dy - 26 }} />}
+      <span>MOVE</span>
+    </div>
     <div className="tlook" onPointerDown={lookDown} onPointerMove={lookMove} onPointerUp={lookUp} onPointerCancel={lookUp} />
     <div className="tbtns">
       <Btn label="II" onDown={onPause} className="pause" />
