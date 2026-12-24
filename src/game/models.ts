@@ -29,7 +29,7 @@ let gunMat: THREE.MeshStandardMaterial, vehMat: THREE.MeshStandardMaterial, vehM
 export interface GunModel { geo: G; mat: THREE.Material | THREE.Material[]; muzzle: THREE.Vector3; grip: THREE.Vector3; fore: THREE.Vector3; sight: THREE.Vector3; mag?: { geo: G; pos: THREE.Vector3; mat?: THREE.Material }; bolt?: THREE.Vector3; eject: THREE.Vector3; butt: number; hip: THREE.Vector3; adsZ: number }
 export const GUNS: Record<string, GunModel> = {}; export const GUNS_LO: Record<string, G> = {}; export const GUN_MATS_LO: Record<string, THREE.Material | THREE.Material[]> = {};
 /** Carry position / ADS eye distance for the first-person rig; filled per weapon below. */
-export const PLACE = { ak: [0.115, -0.14, -0.25, 0.27], pkm: [0.125, -0.16, -0.29, 0.26], svd: [0.125, -0.15, -0.33, 0.34], rpg: [0.17, -0.055, -0.27, 0.24], pm: [0.135, -0.125, -0.36, 0.40], mosin: [0.125, -0.15, -0.31, 0.36] } as Record<string, number[]>;
+export const PLACE = { ak: [0.05, -0.135, -0.25, 0.27], pkm: [0.055, -0.15, -0.29, 0.26], svd: [0.055, -0.14, -0.33, 0.34], rpg: [0.07, -0.05, -0.27, 0.24], pm: [0.06, -0.12, -0.36, 0.40], mosin: [0.055, -0.14, -0.31, 0.36] } as Record<string, number[]>;
 const place = (k: string, g: Omit<GunModel, 'hip' | 'adsZ'>): GunModel => { const p = PLACE[k] ?? PLACE.ak; return { ...g, hip: new THREE.Vector3(p[0], p[1], p[2]), adsZ: p[3] }; };
 
 const OD = 0x4b4f36;

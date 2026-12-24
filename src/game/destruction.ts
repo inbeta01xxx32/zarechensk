@@ -66,8 +66,29 @@ export class Struct implements Target {
     mkWall(-(W / 2 - dw / 2 - T / 2), D / 2, W - dw - T, T);
     mkWall(W / 2 - dw / 2 - T / 2, D / 2, dw, T);
     this.part('planks', 0x9c8260, 0.95, 0, 0, H * 0.55, D / 2 + T / 2, dw - 0.04, H * 0.95, 0.04, 55, 'wood');
-    const rh = 1.7, top = H + rh;
-    for (const s of [-1, 1]) this.part(roof[0], roof[1], roof[2], roof[3], s * (W / 2 + 0.35) * 0.5, top - rh * 0.3, 0, W + 0.9, 0.12, D + 0.9, 80, 'wood');
+    // Gable roof: two sloped planes meeting at a ridge, sitting flush on the wall tops.
+    const rh = 1.7, overhang = 0.35;
+    const eaveX = W / 2 + overhang;
+    const slopeLen = Math.hypot(eaveX, rh);
+    const slopeAng = Math.atan2(rh, eaveX);
+    const depth = D + 2 * overhang;
+    const thick = 0.14;
+    const roofMat = structMat(roof[0], roof[1], roof[2], roof[3]);
+    for (const s of [-1, 1]) {
+      const cx = s * eaveX / 2, cy = H + rh / 2;
+      const rotZ = s > 0 ? -slopeAng : slopeAng - Math.PI;
+      const mesh = new THREE.Mesh(this.boxGeo, roofMat);
+      mesh.scale.set(slopeLen, thick, depth);
+      mesh.position.set(cx, cy, 0);
+      mesh.rotation.z = rotZ;
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.root.add(mesh);
+      const c = this.root.localToWorld(V(cx, cy, 0));
+      const box = this.g.w.phys.addBox(c.x, c.y, c.z, eaveX / 2, rh / 2, depth / 2, this.yaw, 'wood', this);
+      this.parts.push({ mesh, box, hp: 80, max: 80, hx: eaveX / 2, hy: rh / 2, hz: depth / 2, mat: roofMat });
+    }
+    // ridge cap running along the peak
+    this.part('roof', roof[1], roof[2], roof[3], 0, H + rh, 0, 0.34, 0.2, depth, 40, 'wood');
     if (isHouse) this.part('glass', 0x2a2f33, 0.1, 0.2, -W / 2 + 1.6, H * 0.62, -D / 2 - T / 2, 0.9, 0.9, 0.03, 18, 'glass');
   }
   /** Ray against the whole structure (sphere), used by the bullet hit test. */
