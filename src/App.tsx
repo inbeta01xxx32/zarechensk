@@ -10,10 +10,14 @@ import { MISSIONS } from './game/missions';
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null), W = useRef<World | null>(null), G = useRef<Game | null>(null);
   const [touch] = useState(isTouchDevice);
+  const [portrait, setPortrait] = useState(false);
+  useEffect(() => { const f = () => setPortrait(typeof window !== 'undefined' && window.innerHeight > window.innerWidth); f(); addEventListener('resize', f); addEventListener('orientationchange', f); return () => { removeEventListener('resize', f); removeEventListener('orientationchange', f); }; }, []);
+  /** Ask the browser to lock landscape; silently ignored where unsupported (e.g. iOS Safari). */
+  const lockLandscape = () => { try { (window.screen as unknown as { orientation?: { lock?: (o: string) => Promise<void> } }).orientation?.lock?.('landscape').catch?.(() => {}); } catch { /* orientation lock unsupported */ } };
   const [pauseTab, setPauseTab] = useState('pause');
   const [audioReady, setAudioReady] = useState(false);
   const [ready, setReady] = useState(false), [load, setLoad] = useState('Initialising renderer'), [audioP, setAudioP] = useState(0), [screen, setScreen] = useState<Screen>('main'), [mode, setMode] = useState<'menu' | 'play' | 'pause' | 'map' | 'end'>('menu'), [, setTick] = useState(0), [win, setWin] = useState(false);
-  const [settings, setSettingsState] = useState<Settings>({ sens: 1, fov: 78, volume: 0.8, quality: 'high', bob: 1, dynRes: true, res: 1 });
+  const [settings, setSettingsState] = useState<Settings>({ sens: 1, fov: 78, volume: 0.8, quality: 'high', bob: 1, dynRes: true, res: 1, bright: 1 });
   const attract = useRef(0), modeRef = useRef(mode); modeRef.current = mode;
   const setSettings = (s: Settings) => { setSettingsState(s); G.current?.settings(s); localStorage.setItem('zarechensk.settings', JSON.stringify(s)); };
   useEffect(() => { try { const s = JSON.parse(localStorage.getItem('zarechensk.settings') ?? 'null'); if (s) setSettingsState({ ...settings, ...s }); } catch { /* defaults */ } }, []);
@@ -24,7 +28,7 @@ export default function App() {
   }, []);
   useEffect(() => { const kick = () => { if (G.current?.audio.ready) setAudioReady(true); }; addEventListener('pointerdown', kick); addEventListener('keydown', kick); return () => { removeEventListener('pointerdown', kick); removeEventListener('keydown', kick); }; }, []);
   const initAudio = async () => { const g = G.current!; setLoad('Decoding recorded firearm and battlefield audio'); await g.initAudio(f => setAudioP(f)); g.settings(settings); setLoad('Audio ready'); setAudioP(0); setAudioReady(true); };
-  const launch = useCallback((cfg: GameConfig) => { const g = G.current!; g.settings(settings); g.audio.kick(); g.start(cfg); setMode('play'); setScreen('main'); g.lock(); }, [settings]);
+  const launch = useCallback((cfg: GameConfig) => { const g = G.current!; g.settings(settings); g.audio.kick(); g.start(cfg); setMode('play'); setScreen('main'); g.lock(); lockLandscape(); }, [settings]);
   const resume = () => { setMode('play'); G.current?.resume(); };
   const abort = () => { G.current?.dispose(); setMode('menu'); setScreen('main'); };
   const restart = () => { const g = G.current!; const c = { ...g.cfg, checkpoint: g.mission ? Math.min(g.checkpoint, g.mission.def.phases.length - 1) : 0 }; launch(c); };
@@ -37,6 +41,7 @@ export default function App() {
     {mode === 'pause' && g && <Pause key={pauseTab} game={g} initialTab={pauseTab} onResume={resume} onAbort={abort} onMap={() => setMode('map')} settings={settings} setSettings={setSettings} />}
     {mode === 'map' && g && <div className="overlay map-overlay"><div className="map-head"><div><div className="title-kicker">TACTICAL MAP · 1:24 000</div><h2>VOLKHOVKA DISTRICT</h2></div><div className="mono">{g.gridRef(g.player.pos)}{g.cfg.mode === 'sandbox' && <span> · CLICK TO REDEPLOY</span>}</div></div><MapCanvas game={g} full onTeleport={g.cfg.mode === 'sandbox' ? (x, z) => { g.teleport(x, z); resume(); } : undefined} /><div className="map-bottom"><span>WHITE: YOU · BLUE: FRIENDLY · RED: HOSTILE · YELLOW: DESIGNATED TARGET · GREEN: OBJECTIVE</span><button className="btn primary" onClick={resume}>RETURN TO COMBAT</button></div></div>}
     {mode === 'end' && g && <EndScreen win={win} game={g} onRestart={restart} onMenu={abort} onNext={win && g.mission && MISSIONS.findIndex(m => m.id === g.mission?.def.id) < MISSIONS.length - 1 ? next : undefined} />}
+    {touch && portrait && mode === 'play' && <div className="rotate-hint"><div className="rot">⟳</div><b>ROTATE TO LANDSCAPE</b><small>Hold your device sideways to play</small></div>}
     <div className="build-tag mono">PROTOTYPE 0.9 · LOCAL SIMULATION</div>
   </div>;
 }
