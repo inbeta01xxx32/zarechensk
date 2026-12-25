@@ -27,9 +27,21 @@ export class Soldier implements Target {
   }
   private sense() {
     const g = this.g, night = g.night ? 0.42 : 1, range = Math.min(g.sight, this.role === 'dmr' ? 420 : 300) * night; const e = this.eye(A); let best: Target | null = null, bs = 1e9, tested = 0; const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw); const cand: [number, Target][] = [];
-    for (const t of g.targets(this.f)) { if (!t.alive) continue; const dx = t.pos.x - e.x, dz = t.pos.z - e.z, d = Math.hypot(dx, dz, (t.pos.y - e.y) * 0.5); let R = range; if (t.kind === 'veh') R *= 1.7; if (t.kind === 'air') R = Math.min(R, 95); if (t === g.player) R *= g.player.visibility(); if (d > R) continue; const dot = (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1); if (dot < 0.25 && d > 16 && this.aware < 0.5 && t !== this.target) continue; let s = d * (t === this.target ? 0.75 : 1); if (t.kind === 'air') s *= this.gun === 'rpg' ? 99 : 1.2; if (t.kind === 'veh') s *= this.role === 'at' ? 0.3 : 2.4; cand.push([s, t]); }
+    for (const t of g.targets(this.f)) { if (!t.alive) continue; const dx = t.pos.x - e.x, dz = t.pos.z - e.z, d = Math.hypot(dx, dz, (t.pos.y - e.y) * 0.5); let R = range;
+    if (t.kind === 'veh') { // armour is big and loud, but a rifleman does not track a Humvee 500 m out across open ground
+      const hunter = this.role === 'at' || this.role === 'dmr';
+      R = Math.min(R * 1.7, hunter ? 470 : 215);
+      if ((t as { driver?: string | null }).driver === 'player') R = Math.min(R, hunter ? 330 : 165);
+    } else if (t.kind === 'air') {
+      // a 40 cm quad at speed is barely a speck: only the machine gunner really tracks one, and only close in
+      R = Math.min(R, this.gun === 'pkm' ? 80 : 48);
+    }
+    if (t === g.player) R *= g.player.visibility(); if (d > R) continue; const dot = (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1); if (dot < 0.25 && d > 16 && this.aware < 0.5 && t !== this.target) continue; let s = d * (t === this.target ? 0.75 : 1);
+      if (t.kind === 'air') { const v = (t as { vel?: THREE.Vector3 }).vel; const closing = (v ? v.length() : 0) < 12 || d < 30; s *= this.gun === 'rpg' ? 99 : closing ? 1.6 : 8; }
+      if (t.kind === 'veh') s *= this.role === 'at' ? 0.25 : 4.4;
+      cand.push([s, t]); }
     cand.sort((a, b) => a[0] - b[0]); for (const [s, t] of cand) { if (tested++ > 3) break; t.chest(Bv); if (g.clear(e, Bv, t)) { best = t; bs = s; break; } if (t.kind === 'man' || t.kind === 'me') { Bv.y += 0.42; if (g.clear(e, Bv, t)) { best = t; bs = s; break; } } } void bs;
-    if (best) { if (best !== this.target) this.acq = rand(0.35, 0.95) * this.skill * (this.aware > 0.5 ? 0.55 : 1.25) * (g.night ? 1.5 : 1); this.target = best; this.seen = 1; this.lastKnown.copy(best.pos); this.lastT = g.time; if (this.aware < 1) g.alert(this, best); this.aware = 1; } else { this.seen = 0; if (this.target && (g.time - this.lastT > 9 || !this.target.alive)) this.target = null; }
+    if (best) { if (best !== this.target) this.acq = rand(0.35, 0.95) * this.skill * (this.aware > 0.5 ? 0.55 : 1.25) * (g.night ? 1.5 : 1) * (best.kind === 'veh' ? 2.6 : best.kind === 'air' ? 2.2 : 1); this.target = best; this.seen = 1; this.lastKnown.copy(best.pos); this.lastT = g.time; if (this.aware < 1) g.alert(this, best); this.aware = 1; } else { this.seen = 0; if (this.target && (g.time - this.lastT > 9 || !this.target.alive)) this.target = null; }
   }
   private decide() {
     const g = this.g, o = this.order; const drone = g.incoming(this.pos, this.f); if (drone) { this.wantProne = this.inTrench() ? 0 : 1; this.wantCrouch = 1; if (!this.dest || Math.random() < 0.1) { const a = rand(6.28); this.go(C.copy(this.pos).add(V(Math.cos(a) * 7, 0, Math.sin(a) * 7)), 2); } return; }
@@ -38,10 +50,28 @@ export class Soldier implements Target {
     this.wantProne = 0; this.wantCrouch = this.supp > 0.4 || (engaged && !this.dest) ? 1 : 0; if (this.supp > 0.85 && !this.inTrench() && !this.inCover) this.wantProne = 1; if (this.role === 'mg' && engaged && !this.dest && !this.inTrench() && td > 40) this.wantProne = 1;
     if (this.dest) return; this.coverT -= 0.33;
     if (o.kind === 'follow') { if (dc > o.r) { const a = this.id * 2.4; this.go(C.set(center.x + Math.cos(a) * o.r * 0.6, 0, center.z + Math.sin(a) * o.r * 0.6), dc > 24 ? 3 : 1.4); } return; }
-    if (o.kind === 'hold') { if (dc > o.r) this.go(this.findCover(center, o.r * 0.8) ?? C.set(center.x + rand(-1, 1) * o.r * 0.6, 0, center.z + rand(-1, 1) * o.r * 0.6), engaged ? 3 : 2); else if (engaged && this.coverT < 0) { this.coverT = rand(6, 14); const c = this.findCover(center, o.r); if (c && c.distanceTo(this.pos) > 1.5) this.go(c, 3); } else if (!engaged && Math.random() < 0.02) this.go(C.set(center.x + rand(-1, 1) * o.r * 0.7, 0, center.z + rand(-1, 1) * o.r * 0.7), 1); return; }
+    if (o.kind === 'hold') {
+      if (!this.seen && engaged && !this.dest && this.lastKnown.distanceTo(this.pos) > 16 && this.coverT < 0) {
+        // the contact vanished: move up on where it was rather than staring at empty ground
+        this.coverT = rand(3.5, 7); const q = this.findCover(this.lastKnown, 24); if (q) { this.go(q, 2); return; }
+      }
+      if (dc > o.r) this.go(this.findCover(center, o.r * 0.8) ?? C.set(center.x + rand(-1, 1) * o.r * 0.6, 0, center.z + rand(-1, 1) * o.r * 0.6), engaged ? 3 : 2); else if (engaged && this.coverT < 0) { this.coverT = rand(6, 14); const c = this.findCover(center, o.r); if (c && c.distanceTo(this.pos) > 1.5) this.go(c, 3); } else if (!engaged && Math.random() < 0.02) this.go(C.set(center.x + rand(-1, 1) * o.r * 0.7, 0, center.z + rand(-1, 1) * o.r * 0.7), 1); return; }
     // attack: bound from cover to cover toward the objective while others fire
     if (dc < o.r * 0.7) { if (!engaged && Math.random() < 0.05) this.go(C.set(center.x + rand(-1, 1) * o.r * 0.6, 0, center.z + rand(-1, 1) * o.r * 0.6), 1.5); return; }
     if (this.supp > 0.7 && Math.random() < 0.8) return; if (engaged && this.coverT > 0) return; this.coverT = engaged ? rand(2.5, 6.5) : 0; const hop = engaged ? rand(12, 22) : rand(22, 38), k = Math.min(1, hop / Math.max(1, dc)); C.set(this.pos.x + (center.x - this.pos.x) * k + rand(-7, 7), 0, this.pos.z + (center.z - this.pos.z) * k + rand(-7, 7)); const c = engaged || dc < 120 ? this.findCover(C, 9) : null; this.go(c ?? C, engaged || dc < 90 ? 3 : 2);
+  }
+  /** A squadmate shouted a contact over the net: look that way, remember it, do not start from zero. */
+  hearContact(p: THREE.Vector3, t: number) {
+    if (!this.alive || this.seen > 0.5) return;
+    this.lastKnown.copy(p); this.lastT = Math.max(this.lastT, t); this.aware = Math.max(this.aware, 0.9);
+    const want = Math.atan2(-(p.x - this.pos.x), -(p.z - this.pos.z));
+    if (Math.abs(wrapPi(want - this.yaw)) > 0.5) this.heading = this.yaw + clamp(wrapPi(want - this.yaw), -1.2, 1.2);
+    if (!this.target && Math.random() < 0.5) this.think = Math.min(this.think, rand(0.05, 0.25));
+  }
+  /** A body dropped next to you: shock, suppression, and a strong urge to get behind something. */
+  moraleHit() {
+    if (!this.alive) return; this.supp = Math.min(1, this.supp + 0.4); this.flinch = 1; this.coverT = 0;
+    if (Math.random() < 0.55) { const a = rand(6.28); this.go(C.set(this.pos.x + Math.cos(a) * 9, 0, this.pos.z + Math.sin(a) * 9), 3); }
   }
   private inTrench() { return this.g.w.land.inTrench(this.pos.x, this.pos.z); }
   private findCover(c: THREE.Vector3, r: number): THREE.Vector3 | null {
@@ -69,7 +99,7 @@ export class Soldier implements Target {
       const ducked = this.supp > 0.6 && this.inCover; if (ducked && this.pk < g.time) { if (Math.random() < dt * 0.9) this.pk = g.time + rand(1, 2.4); this.wantCrouch = 1; if (this.inTrench()) wantAim = 0; }
       if (!this.armR && wantAim && off < 0.2 && this.acq < 0 && this.reload <= 0 && this.aim > 0.8 && !(ducked && this.pk < g.time) && g.time - this.lastT < 3.2) {
         if (this.gun === 'rpg') { if (this.rpgT < 0 && d > 14 && visible && (t.kind === 'veh' || (d < 170 && Math.random() < 0.3))) { this.rpgT = rand(8, 15); this.shootRocket(tp, d); this.reload = 5; } }
-        else if (this.burst <= 0 && this.pause < 0) { const mg = this.gun === 'pkm'; this.burst = this.gun === 'svd' ? 1 : d < 30 ? Math.round(rand(4, 9)) : mg ? Math.round(rand(6, 16)) : Math.round(rand(2, 5)); this.pause = (this.gun === 'svd' ? rand(1.8, 3.4) : mg ? rand(0.6, 1.6) : rand(0.5, 1.6) + d * 0.004) * (visible ? 1 : 1.8); }
+        else if (this.burst <= 0 && this.pause < 0) { const mg = this.gun === 'pkm'; this.burst = t.kind === 'air' ? Math.round(rand(1, 3)) : this.gun === 'svd' ? 1 : d < 30 ? Math.round(rand(4, 9)) : mg ? Math.round(rand(6, 16)) : Math.round(rand(2, 5)); this.pause = (this.gun === 'svd' ? rand(1.8, 3.4) : mg ? rand(0.6, 1.6) : rand(0.5, 1.6) + d * 0.004) * (visible ? 1 : 1.8); }
         else if (this.burst > 0 && this.nextShot < 0) { this.burst--; this.nextShot = 60 / def.rpm * rand(0.96, 1.08); this.shoot(tp, d, visible); }
         if (this.grenT < 0 && d > 11 && d < 34 && !visible && (t.kind === 'man' || t.kind === 'me')) { this.grenT = rand(22, 50); g.throwAt(this, this.lastKnown); }
       }
@@ -77,7 +107,7 @@ export class Soldier implements Target {
     this.aim = damp(this.aim, wantAim, 8, dt); this.yaw += clamp(wrapPi(yaw - this.yaw), -7 * dt, 7 * dt); if (!t) this.pitch = damp(this.pitch, 0, 4, dt);
   }
   private shoot(tp: THREE.Vector3, d: number, vis: boolean) {
-    const g = this.g, def = GUN[this.gun]; const m = C.copy(this.rig.muzzle).applyMatrix4(this.rig.mesh.matrix); if (m.distanceToSquared(this.pos) > 9) this.eye(m); const t = this.target!; const mvp = Math.hypot(t.vel.x, t.vel.z); let s = (g.aiErr * (this.f === 0 ? 1.0 : 1)) * (this.armL ? 2.2 : 1) * this.skill * (0.0052 + 0.0022 * Math.min(4, this.burst) * (this.gun === 'svd' ? 0 : 1)) * (1 + this.supp * 1.9) * (1 + mvp * 0.17) * (vis ? 1 : 2.4) * (this.prone > 0.5 ? 0.75 : 1) * (g.night ? 1.4 : 1); if (t.kind === 'air') s *= 1.7; if (t.kind === 'me') s *= g.player.hitGrace(d);
+    const g = this.g, def = GUN[this.gun]; const m = C.copy(this.rig.muzzle).applyMatrix4(this.rig.mesh.matrix); if (m.distanceToSquared(this.pos) > 9) this.eye(m); const t = this.target!; const mvp = Math.hypot(t.vel.x, t.vel.z); let s = (g.aiErr * (this.f === 0 ? 1.0 : 1)) * (this.armL ? 2.2 : 1) * this.skill * (0.0052 + 0.0022 * Math.min(4, this.burst) * (this.gun === 'svd' ? 0 : 1)) * (1 + this.supp * 1.9) * (1 + mvp * 0.17) * (vis ? 1 : 2.4) * (this.prone > 0.5 ? 0.75 : 1) * (g.night ? 1.4 : 1); if (t.kind === 'air') s *= 4.6 + d * 0.02; if (t.kind === 'me') s *= g.player.hitGrace(d);
     const dir = D.copy(tp).sub(m).normalize(); dir.x += gauss() * s; dir.y += gauss() * s * 0.8; dir.z += gauss() * s; dir.normalize(); this.mag--; if (this.mag <= 0) { this.mag = def.mag; this.reload = def.reload * 1.15; this.burst = 0; } const tr = def.tracer > 0 && this.mag % def.tracer === 0; g.bul.fire(m, dir, def.v0 * rand(0.985, 1.015), def.k, def.dmg * (t.kind === 'me' ? g.dmgK : 1), this.f, this, tr); if (this.dist < 500) g.w.fx.muzzle(m, dir, this.gun === 'pkm' ? 1.25 : 1); g.audio.gun(def.snd, m); g.noise(m, 170, this.f, this); this.flinch = Math.max(this.flinch, 0.06);
   }
   private shootRocket(tp: THREE.Vector3, d: number) { const g = this.g; const m = C.copy(this.rig.muzzle).applyMatrix4(this.rig.mesh.matrix); const dir = D.copy(tp).sub(m).normalize(); const s = 0.011 * this.skill * g.aiErr; dir.x += gauss() * s; dir.y += gauss() * s * 0.6 + d * 0.00003; dir.z += gauss() * s; dir.normalize(); g.projs.add('rocket', m, dir.multiplyScalar(118), this.f, this, 5); g.audio.play('launch', { pos: m, gain: 1.1, ref: 18, wet: 0.4 }); g.w.fx.muzzle(m, dir.clone().normalize(), 1.6); g.backblast(m, dir); }
