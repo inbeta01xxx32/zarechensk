@@ -32,17 +32,74 @@ function Vehicle({ h }: any) { return <div className="vehicle-hud panel-cut"><di
 function Scope({ zoom = 4.6 }: { zoom?: number }) { return <div className="scope"><svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice"><defs><mask id="sm"><rect width="1000" height="1000" fill="white" /><circle cx="500" cy="500" r="490" fill="black" /></mask></defs><rect width="1000" height="1000" fill="#020303" mask="url(#sm)" /><g stroke="rgba(20,24,20,.85)" strokeWidth="2.2" fill="none"><path d="M500 60V820M60 500H940" /><path d="M500 480l-10 20 10 20 10-20zM500 540l-10 20 10 20 10-20zM500 600l-10 20 10 20 10-20zM500 660l-10 20 10 20 10-20z" fill="rgba(20,24,20,.85)" /><path d="M120 700h90M120 700v-30M210 700v-30M150 700v-15M180 700v-15M120 760h90M120 760v-30M210 760v-30M120 820h90M120 820v-30M210 820v-30" /><path d="M450 500h-20M550 500h20M500 450v-20" /></g><g fill="rgba(20,24,20,.85)" fontSize="22" fontFamily="monospace"><text x="225" y="708">2</text><text x="225" y="768">4</text><text x="225" y="828">6</text><text x="515" y="850">{zoom >= 8 ? '10× SVD MOD' : zoom >= 5 ? '6× OPTIC' : 'PSO-1 · 4×24'}</text></g>{zoom >= 8 && <g fill="rgba(190,255,190,.85)">{[1, 2, 3, 4, 5, 6, 7, 8].flatMap(k => [
   <circle key={'h' + k} cx={500 + k * 30} cy={500} r="2.6" />, <circle key={'hl' + k} cx={500 - k * 30} cy={500} r="2.6" />,
   <circle key={'v' + k} cx={500} cy={500 + k * 30} r="2.6" />, <circle key={'vl' + k} cx={500} cy={500 - k * 30} r="2.6" />])}</g>}</svg></div>; }
+function Bars({ v, n = 9, flip = false }: { v: number; n?: number; flip?: boolean }) {
+  const lit = Math.round(Math.max(0, Math.min(1, v)) * n);
+  return <span className="bars">{[...Array(n)].map((_, i) => <i key={i} className={(flip ? i >= n - lit : i < lit) ? 'on' : ''} />)}</span>;
+}
+/** Analogue goggle OSD: character-cell layout, corners only, centre kept clear. */
 function DroneHud({ h }: any) {
-  const d = h.drone, fpv = d.type === 'fpv' || d.type === 'fiber'; const mm = String(Math.floor(d.flightTime / 60)).padStart(2, '0'), ss = String(Math.floor(d.flightTime % 60)).padStart(2, '0');
-  const sig = Math.round(d.sig * 100), noise = Math.round((1 - d.sig) * 100);
-  return <div className="osd-wrap">
-    <div className="osd-static" style={{ opacity: d.fiber ? 0.03 : 0.04 + noise * 0.006 }} />
-    <div className="osd osd-top"><span className="osd-armed"><i />ARMED</span><span>{d.acro ? 'ACRO' : fpv ? 'ANGLE' : 'GPS HOLD'}</span><span className="osd-timer">{mm}:{ss}</span><span className="osd-rec"><i />REC</span><span>{d.thermal ? 'THERMAL · WHITE HOT' : d.fiber ? 'FIBRE LINK · 10 KM SPOOL' : 'ANALOGUE 5.8 GHz · R6'}</span></div>
-    <div className="osd osd-bl"><div>RSSI <b>{d.fiber ? '—' : sig + '%'}</b></div><div>LQ <b>{d.fiber ? '100%' : d.lq + '%'}</b></div><div>VTX <b>25 mW</b></div>{d.jam > 0.15 && !d.fiber && <div className="osd-warn">EW INTERFERENCE {Math.round(d.jam * 100)}%</div>}{d.fiber && <div className="osd-ok">FIBRE · EW IMMUNE</div>}</div>
-    <div className="osd osd-br"><div className="osd-volt"><b>{d.voltage.toFixed(1)}V</b><span>4S LiPo</span></div><div>ALT <b>{d.alt.toFixed(1)}</b> m</div><div>SPD <b>{d.speed.toFixed(1)}</b> m/s</div><div>DIST <b>{d.distOp.toFixed(0)}</b> m</div><div>VS <b>{d.vs >= 0 ? '+' : ''}{d.vs.toFixed(1)}</b> m/s</div></div>
-    <div className="osd osd-tl"><div className="osd-payload">{d.payloadShort} {d.payloadKind === 'missile' ? 'ARMED · MISSILE' : d.payloadCount > 0 ? '×' + d.payloadCount : 'EMPTY'}</div><div>{d.name}</div></div>
-    <div className={'fpv-reticle ' + (fpv ? 'strike' : '')}><i /><i /><b /><span>{fpv ? (d.payloadKind === 'missile' ? 'LMB / X · MISSILE STRIKE' : 'LMB / X · DETONATE') : 'G MARK · X FIRE MISSION · RMB DROP'}</span></div>
-    <div className="osd osd-bottom"><Key>F</Key> RETURN TO BODY <Key>W/S</Key> {d.acro ? 'THROTTLE' : 'FORWARD'} <Key>SPACE/CTRL</Key> ALTITUDE {fpv ? <><Key>V</Key> ACRO</> : <><Key>Q/E</Key> YAW <Key>WHEEL</Key> ZOOM <Key>Z</Key> THERMAL</>}</div>
-    {(d.lost || d.fall) && <div className="signal-loss">{d.fall ? 'BATTERY DEPLETED · FAILSAFE' : 'NO SIGNAL'}<small>LINK BUDGET EXCEEDED — RETURN TO OPERATOR</small></div>}
+  const d = h.drone;
+  const fpv = d.type === 'fpv' || d.type === 'fiber';
+  const mm = String(Math.floor(d.flightTime / 60)).padStart(2, '0'), ss = String(Math.floor(d.flightTime % 60)).padStart(2, '0');
+  const sig = d.fiber ? 100 : Math.round(d.sig * 100);
+  const noise = d.fiber ? 0 : Math.round((1 - d.sig) * 100);
+  const homeDeg = Math.round(((-d.home * 180 / Math.PI) % 360 + 540) % 360);
+  const warn = d.fall ? 'FAILSAFE · BATTERY' : d.lost || d.sig < 0.14 ? 'NO SIGNAL · RETURN' : d.jam > 0.4 ? 'EW JAM ' + Math.round(d.jam * 100) + '%' : d.lq < 45 ? 'LQ CRITICAL' : d.voltage < 14.2 ? 'BATTERY LOW' : '';
+  return <div className={'gog' + (d.thermal ? ' therm' : '') + (fpv ? ' fpv' : '')}>
+    <div className="gog-static" style={{ opacity: d.fiber ? 0.02 : 0.03 + noise * 0.008 }} />
+    <div className="gog-scan" />
+    {d.thermal && <div className="gog-therm" />}
+
+    {/* attitude horizon */}
+    <div className="gog-horizon" style={{ transform: `translate(-50%,-50%) rotate(${(-d.roll * 57.2958).toFixed(1)}deg) translateY(${Math.max(-120, Math.min(120, d.pitchDeg * 2.4)).toFixed(0)}px)` }}>
+      <i /><i /><b /><b />
+    </div>
+    <div className="gog-cross"><i /><i /><b /></div>
+
+    {/* top-left: pack */}
+    <div className="c tl">
+      <div className="row"><b className={d.voltage < 14.2 ? 'crit' : ''}>{d.voltage.toFixed(2)}V</b><span className="k">{d.cellV.toFixed(2)}/C</span></div>
+      <div className="row"><span className="k">MAH</span><b className="sm">{d.mah}</b><span className="k">4S</span></div>
+      <div className="row"><span className="k">CAM</span><span>{d.camBay}</span>{d.hasThermal && <span className="k">Z·THM</span>}</div>
+    </div>
+
+    {/* top-right: timer, recorder, mode */}
+    <div className="c tr">
+      <div className="row jend"><span className="k">T+</span><b>{mm}:{ss}</b><span className="rec"><i />REC</span></div>
+      <div className="row jend"><span className="k">{fpv ? (d.acro ? 'ACRO' : 'ANGLE') : 'GPS HOLD'}</span><span className="k">FPV-{String(Math.abs(d.name.length * 7) % 90 + 10)}</span></div>
+    </div>
+
+    {/* warnings, top centre */}
+    {warn && <div className="c tc"><span className="crit lean">{warn}</span></div>}
+
+    {/* bottom-left: link */}
+    <div className="c bl">
+      <div className="row"><span className="k">LQ</span><Bars v={d.lq / 100} /><b className="sm">{d.fiber ? '—' : d.lq + '%'}</b></div>
+      <div className="row"><span className="k">RSSI</span><Bars v={sig / 100} flip /><b className="sm">{d.fiber ? '—' : -(30 + Math.round((100 - sig) * 0.9)) + 'dB'}</b></div>
+      <div className="row"><span className="k">VTX</span><span>{d.fiber ? 'FIBRE' : '25mW'}</span><span className="k">R6</span></div>
+    </div>
+
+    {/* bottom-right: flight data */}
+    <div className="c br">
+      <div className="row jend"><span className="k">ALT</span><b>{d.alt.toFixed(1)}</b><span className="k">M</span></div>
+      <div className="row jend"><span className="k">SPD</span><b>{d.speed.toFixed(1)}</b><span className="k">M/S</span></div>
+      <div className="row jend"><span className="k">VSI</span><b>{d.vs >= 0 ? '+' : ''}{d.vs.toFixed(1)}</b></div>
+      <div className="row jend"><span className="k">DST</span><b>{d.distOp.toFixed(0)}</b><span className="k">M</span><span className="home" style={{ transform: `rotate(${homeDeg}deg)` }}>▲</span></div>
+    </div>
+
+    {/* payload, lower left above link */}
+    <div className="c ml">
+      <div className="row"><span className="k">PAYLOAD</span><span className={d.payloadCount > 0 ? 'hot' : 'k'}>{d.payloadShort}</span></div>
+      <div className="row"><span className="k">{d.payloadKind === 'missile' ? 'ARMED' : d.payloadCount > 0 ? '×' + d.payloadCount : 'EMPTY'}</span><span className="k">{d.payloadMass}KG</span></div>
+    </div>
+
+    {/* mode line, bottom centre */}
+    <div className="c bc">
+      <span className="keys"><Key>F</Key> RETURN <Key>W/S</Key> {d.acro ? 'THR' : 'FWD'} <Key>SPACE/CTRL</Key> ALT {fpv ? <><Key>V</Key> ACRO</> : <><Key>Q/E</Key> YAW <Key>WHEEL</Key> ZOOM</>}{d.hasThermal && <><Key>Z</Key> THM</>}</span>
+      <span className="live">● LIVE</span>
+    </div>
+
+    {(d.lost || d.fall) && <div className="gog-loss">{d.fall ? 'BATTERY DEPLETED' : 'NO SIGNAL'}<small>LINK BUDGET EXCEEDED · RETURN TO OPERATOR</small></div>}
+    {d.thermal && <div className="c thermtag">WHITE HOT</div>}
   </div>;
 }

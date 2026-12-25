@@ -29,11 +29,18 @@ let gunMat: THREE.MeshStandardMaterial, vehMat: THREE.MeshStandardMaterial, vehM
 export interface GunModel { geo: G; mat: THREE.Material | THREE.Material[]; muzzle: THREE.Vector3; grip: THREE.Vector3; fore: THREE.Vector3; sight: THREE.Vector3; mag?: { geo: G; pos: THREE.Vector3; mat?: THREE.Material }; bolt?: THREE.Vector3; eject: THREE.Vector3; butt: number; hip: THREE.Vector3; adsZ: number }
 export const GUNS: Record<string, GunModel> = {}; export const GUNS_LO: Record<string, G> = {}; export const GUN_MATS_LO: Record<string, THREE.Material | THREE.Material[]> = {};
 /** Carry position / ADS eye distance for the first-person rig; filled per weapon below. */
-export const PLACE = { ak: [0.05, -0.135, -0.25, 0.27], pkm: [0.055, -0.15, -0.29, 0.26], svd: [0.055, -0.14, -0.33, 0.34], rpg: [0.07, -0.05, -0.27, 0.24], pm: [0.06, -0.12, -0.36, 0.40], mosin: [0.055, -0.14, -0.31, 0.36] } as Record<string, number[]>;
+export const PLACE = { ak: [0.118, -0.158, -0.44, 0.44], pkm: [0.122, -0.150, -0.42, 0.40], svd: [0.118, -0.152, -0.44, 0.44], rpg: [0.112, -0.096, -0.40, 0.42], pm: [0.110, -0.132, -0.34, 0.38], mosin: [0.118, -0.150, -0.42, 0.44] } as Record<string, number[]>;
 const place = (k: string, g: Omit<GunModel, 'hip' | 'adsZ'>): GunModel => { const p = PLACE[k] ?? PLACE.ak; return { ...g, hip: new THREE.Vector3(p[0], p[1], p[2]), adsZ: p[3] }; };
 
 const OD = 0x4b4f36;
-const realMaterial = (m: THREE.MeshStandardMaterial, key: string) => { const out = fx(m.clone(), { key, snow: 0, wet: 0.35 }); out.color.set(0xffffff); if (key === 'atlas') { out.map = tex.weapons_atlas_albedo; out.normalMap = tex.weapons_atlas_normal; out.metalnessMap = tex.weapons_atlas_metallic; out.roughnessMap = tex.weapons_atlas_roughness; out.metalness = 0.75; out.roughness = 0.85; } return out; };
+// The scanned AK-74M / PKM GLBs ship UVs for the pack's own 1K atlas, which we do not have:
+// the bundled placeholder atlas turned the PKM into a flat yellow slab. Bake a dark parkerised
+// gunmetal from the mesh's vertex colours instead - no map, no UV soup.
+const realMaterial = (m: THREE.MeshStandardMaterial, key: string) => {
+  if (key === 'atlas') return fx(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x4a4d44, metalness: 0.62, roughness: 0.56 }), { key: 'gun', snow: 0, wet: 0.4 });
+  const out = fx(m.clone(), { key, snow: 0, wet: 0.35 }); out.color.set(0xffffff);
+  return out;
+};
 const orient = (g: G, y: number, x = 0) => { g.rotateY(Math.PI / 2); g.translate(x, -y, 0); g.computeBoundingBox(); return g; };
 const part = (root: THREE.Object3D, name: string) => { const p = root.getObjectByName(name); if (!p) throw new Error('Missing model part: ' + name); return flatten(p); };
 export function initModels() {
@@ -46,8 +53,11 @@ export function initModels() {
   // ── AKM (photoscanned CC0 model): barrel to −Z, metres, bore on the axis
   { const { geo, mat } = flatten(models.akm); akmMat = fx(mat.clone(), { key: 'akm', snow: 0, wet: 0.4 }); akmMat.color.set(0xffffff); const lo = flatten(models.akm_lo).geo; const T = new THREE.Vector3(0.88 / 0.972, 0.88 / 0.972, 0.88 / 0.972);
     const p = geo.attributes.position; let zf = 0; { let a = 0, b = 0, na = 0, nb = 0; for (let i = 0; i < p.count; i++) { if (p.getZ(i) > 0.4) { a += Math.abs(p.getY(i)); na++; } if (p.getZ(i) < -0.4) { b += Math.abs(p.getY(i)); nb++; } } void a; void b; zf = na > nb ? 1 : -1; } // the muzzle end carries more small detail
-    for (const g of [geo, lo]) { g.scale(T.x, T.y, T.z); if (zf > 0) g.rotateY(Math.PI); g.translate(0, 0, 0); }
-    GUNS.ak = place('ak', { geo, mat: akmMat, muzzle: new THREE.Vector3(0, 0.0, -0.45), grip: new THREE.Vector3(0, -0.06, 0.13), fore: new THREE.Vector3(0, -0.01, -0.08), sight: new THREE.Vector3(0, 0.052, 0.0), eject: new THREE.Vector3(0.02, 0.012, 0.02), butt: 0.44 }); GUNS_LO.ak = lo; }
+    // The scan loads squashed along its axis: 0.25 m tall and wide like a real AKM but only 0.49 m
+    // from butt to muzzle. Restore the length so the rifle, and the hands that grip it, are in proportion.
+    const zk = 0.88 / 0.49;
+    for (const g of [geo, lo]) { g.scale(T.x, T.y, T.z); if (zf > 0) g.rotateY(Math.PI); g.scale(1, 1, zk); g.translate(0, 0, 0); }
+    GUNS.ak = place('ak', { geo, mat: akmMat, muzzle: new THREE.Vector3(0, 0.0, -0.45 * zk), grip: new THREE.Vector3(0, -0.075, 0.02 * zk), fore: new THREE.Vector3(0, -0.02, -0.26 * zk), sight: new THREE.Vector3(0, 0.045, -0.05 * zk), eject: new THREE.Vector3(0.015, 0.01, -0.02 * zk), butt: 0.09 * zk }); GUNS_LO.ak = lo; }
   // ── AK-74M: separate real model and shared weapon atlas
   { const { geo, mat } = flatten(models.ak74m); orient(geo, 0.137, 0.01); const m = realMaterial(mat, 'atlas'); GUNS.ak74 = place('ak', { geo, mat: m, muzzle: V(0, 0, -0.658), grip: V(0, -0.075, 0.10), fore: V(0, -0.015, -0.23), sight: V(0, 0.052, -0.08), eject: V(0.025, 0.025, -0.02), butt: 0.28 }); GUNS_LO.ak74 = geo; GUN_MATS_LO.ak74 = m; }
   // ── SVD with real PSO-1; a separate low-poly model is used for infantry
