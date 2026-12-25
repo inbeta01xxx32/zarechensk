@@ -56,7 +56,6 @@ export function initModels() {
   // ── RPG-7 with a separately animated, real PG-7V round
   { const body = part(models.rpg, 'body'), mag = part(models.rpg, 'mag'); const m = realMaterial(body.mat, 'rpg'); const loaded = flatten(models.rpg); GUNS.rpg = place('rpg', { geo: body.geo, mat: m, muzzle: V(0, 0, -0.51), grip: V(0.007, -0.124, 0.053), fore: V(-0.007, -0.094, 0.189), sight: V(-0.014, 0.097, -0.133), mag: { geo: mag.geo, mat: m, pos: V() }, eject: V(), butt: 0.78 }); GUNS_LO.rpg = loaded.geo; GUN_MATS_LO.rpg = m; }
   { const r = flatten(models.pg7v); rocketGeometry = r.geo; rocketMaterial = realMaterial(r.mat, 'rocket'); }
-  prepareAircraft();
 }
 let rocketGeometry: G, rocketMaterial: THREE.MeshStandardMaterial;
 export const rocket = (_: number): G => rocketGeometry;
@@ -65,20 +64,6 @@ export const mats = { get gun() { return gunMat; }, get veh() { return vehMat; }
 export function grenadeGeo(): G { return (cache.gren ??= merge([col(new THREE.SphereGeometry(0.029, 12, 9).scale(1, 1.25, 1), 0x3c4428), col(cyl(0.008, 0.008, 0.045, 8, 'y'), 0x8a8a80).translate(0, 0.05, 0), col(mv(bev(0.008, 0.07, 0.012, 0.002), 0.017, 0.028, 0), 0x77776c)])); }
 export function vogGeo(): G { return (cache.vog ??= merge([col(cyl(0.022, 0.022, 0.09, 12, 'y'), 0x47502f), col(cyl(0.02, 0.008, 0.03, 12, 'y'), 0xb8a14a).rotateX(Math.PI).translate(0, -0.06, 0), col(mv(bev(0.07, 0.035, 0.004, 0.001), 0, 0.07, 0), 0xcc5522), col(mv(bev(0.004, 0.035, 0.07, 0.001), 0, 0.07, 0), 0xcc5522)])); }
 
-// ───────────────────────────── full-size aircraft (−Z forward)
-export type AircraftKind = 'jet' | 'heli' | 'transport';
-const aircraftTemplates: Partial<Record<AircraftKind, THREE.Group>> = {};
-function prepareAircraft() {
-  for (const kind of ['jet', 'heli', 'transport'] as const) {
-    const root = models[kind].clone(true); const inner = new THREE.Group(); inner.add(root); if (kind !== 'jet') inner.rotation.y = Math.PI;
-    if (kind === 'heli') inner.position.x = 0.37;
-    if (kind === 'transport') { const hull = root.getObjectByName('Hull'), tail = root.getObjectByName('Tail_Rotor'); if (hull) hull.position.x += 1; if (tail) tail.position.x += 1; }
-    root.traverse(o => { const mesh = o as THREE.Mesh; if (!mesh.isMesh) return; mesh.castShadow = true; mesh.receiveShadow = true; if (mesh.geometry.attributes.color) { const g = mesh.geometry.clone(), c = g.attributes.color; const a = new Float32Array(c.count * 3); for (let i = 0; i < c.count; i++) { const ao = c.getX(i); a[i * 3] = a[i * 3 + 1] = a[i * 3 + 2] = ao; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); mesh.geometry = g; } const make = (m: THREE.Material) => { const out = m.clone() as THREE.MeshStandardMaterial; if (out.isMeshStandardMaterial && kind !== 'jet') { if (/Paint/.test(out.name)) out.color.multiplyScalar(1.65); else if (/Metal|Steel/.test(out.name)) out.color.multiplyScalar(1.35); } return fx(out, { key: 'aircraft', heat: 0.45, snow: 0.05, wet: 0.3 }); }; mesh.material = Array.isArray(mesh.material) ? mesh.material.map(make) : make(mesh.material); });
-    aircraftTemplates[kind] = inner;
-  }
-}
-export function aircraftModel(kind: AircraftKind) { if (!aircraftTemplates[kind]) throw new Error('Aircraft assets not initialised'); return aircraftTemplates[kind]!.clone(true); }
-export const aircraftReady = () => Object.keys(aircraftTemplates) as AircraftKind[];
 
 // ───────────────────────────── vehicles (−Z forward, origin on the ground)
 export interface VehModel { hull: G; turret?: G; gun?: G; wheels: { x: number; y: number; z: number; r: number; w: number }[]; turretPos: THREE.Vector3; gunPos: THREE.Vector3; muzzle: number; size: THREE.Vector3; tracked: boolean }
