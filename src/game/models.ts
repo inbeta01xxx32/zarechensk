@@ -25,7 +25,7 @@ export function camo(kind: 0 | 1): THREE.CanvasTexture {
   g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
-let gunMat: THREE.MeshStandardMaterial, vehMat: THREE.MeshStandardMaterial, vehMat2: THREE.MeshStandardMaterial, wreckMat: THREE.MeshStandardMaterial, akmMat: THREE.MeshStandardMaterial, droneMat: THREE.MeshStandardMaterial; const cache: Record<string, G> = {};
+let gunMat: THREE.MeshStandardMaterial, vehMat: THREE.MeshStandardMaterial, vehMat2: THREE.MeshStandardMaterial, wreckMat: THREE.MeshStandardMaterial, vehMatDS: THREE.MeshStandardMaterial, vehMat2DS: THREE.MeshStandardMaterial, wreckMatDS: THREE.MeshStandardMaterial, akmMat: THREE.MeshStandardMaterial, droneMat: THREE.MeshStandardMaterial; const cache: Record<string, G> = {};
 export interface GunModel { geo: G; mat: THREE.Material | THREE.Material[]; muzzle: THREE.Vector3; grip: THREE.Vector3; fore: THREE.Vector3; sight: THREE.Vector3; mag?: { geo: G; pos: THREE.Vector3; mat?: THREE.Material }; bolt?: THREE.Vector3; eject: THREE.Vector3; butt: number; hip: THREE.Vector3; adsZ: number }
 export const GUNS: Record<string, GunModel> = {}; export const GUNS_LO: Record<string, G> = {}; export const GUN_MATS_LO: Record<string, THREE.Material | THREE.Material[]> = {};
 /** Carry position / ADS eye distance for the first-person rig; filled per weapon below. */
@@ -38,7 +38,11 @@ const orient = (g: G, y: number, x = 0) => { g.rotateY(Math.PI / 2); g.translate
 const part = (root: THREE.Object3D, name: string) => { const p = root.getObjectByName(name); if (!p) throw new Error('Missing model part: ' + name); return flatten(p); };
 export function initModels() {
   gunMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.62, envMapIntensity: 1.15 }); { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!; const im = g.createImageData(128, 128); for (let i = 0; i < 128 * 128; i++) { const v = 120 + ((i * 7919) % 97 > 60 ? 70 : 0) + Math.random() * 60; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; } g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 6); gunMat.roughnessMap = t; gunMat.metalnessMap = t; } gunMat = fx(gunMat, { key: 'gun', snow: 0, wet: 0.5 });
-  const v = (tint: number, heat: number) => fx(new THREE.MeshStandardMaterial({ map: tex.metal_d, vertexColors: true, color: tint, roughness: 0.7, metalness: 0.15 }), { key: 'veh', heat, snow: 0.35 }); vehMat = v(0xf2efd6, 0.55); vehMat2 = v(0xffe9c4, 0.55); wreckMat = fx(new THREE.MeshStandardMaterial({ map: tex.roof_d, color: 0x3a2c26, roughness: 0.95 }), { key: 'wreck', snow: 0.6 }); droneMat = fx(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1 }), { key: 'gun', heat: 0.7, snow: 0 });
+  const v = (tint: number, heat: number) => fx(new THREE.MeshStandardMaterial({ map: tex.metal_d, vertexColors: true, color: tint, roughness: 0.7, metalness: 0.15 }), { key: 'veh', heat, snow: 0.35 }); vehMat = v(0xf2efd6, 0.55); vehMat2 = v(0xffe9c4, 0.55); wreckMat = fx(new THREE.MeshStandardMaterial({ map: tex.roof_d, color: 0x3a2c26, roughness: 0.95 }), { key: 'wreck', snow: 0.6 });
+  // The imported HMMWV shell is a thin, unevenly wound surface: render it two-sided so no panel vanishes.
+  const vd = (tint: number) => { const m = v(tint, 0.55); m.side = THREE.DoubleSide; return m; };
+  vehMatDS = vd(0xf2efd6); vehMat2DS = vd(0xffe9c4);
+  wreckMatDS = fx(new THREE.MeshStandardMaterial({ map: tex.roof_d, color: 0x3a2c26, roughness: 0.95 }), { key: 'wreck', snow: 0.6 }); wreckMatDS.side = THREE.DoubleSide; droneMat = fx(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1 }), { key: 'gun', heat: 0.7, snow: 0 });
   // ── AKM (photoscanned CC0 model): barrel to −Z, metres, bore on the axis
   { const { geo, mat } = flatten(models.akm); akmMat = fx(mat.clone(), { key: 'akm', snow: 0, wet: 0.4 }); akmMat.color.set(0xffffff); const lo = flatten(models.akm_lo).geo; const T = new THREE.Vector3(0.88 / 0.972, 0.88 / 0.972, 0.88 / 0.972);
     const p = geo.attributes.position; let zf = 0; { let a = 0, b = 0, na = 0, nb = 0; for (let i = 0; i < p.count; i++) { if (p.getZ(i) > 0.4) { a += Math.abs(p.getY(i)); na++; } if (p.getZ(i) < -0.4) { b += Math.abs(p.getY(i)); nb++; } } void a; void b; zf = na > nb ? 1 : -1; } // the muzzle end carries more small detail
@@ -59,14 +63,14 @@ export function initModels() {
 }
 let rocketGeometry: G, rocketMaterial: THREE.MeshStandardMaterial;
 export const rocket = (_: number): G => rocketGeometry;
-export const mats = { get gun() { return gunMat; }, get veh() { return vehMat; }, get veh2() { return vehMat2; }, get wreck() { return wreckMat; }, get drone() { return droneMat; }, get rocket() { return rocketMaterial ?? gunMat; } };
+export const mats = { get gun() { return gunMat; }, get veh() { return vehMat; }, get veh2() { return vehMat2; }, get wreck() { return wreckMat; }, get vehDS() { return vehMatDS; }, get veh2DS() { return vehMat2DS; }, get wreckDS() { return wreckMatDS; }, get drone() { return droneMat; }, get rocket() { return rocketMaterial ?? gunMat; } };
 
 export function grenadeGeo(): G { return (cache.gren ??= merge([col(new THREE.SphereGeometry(0.029, 12, 9).scale(1, 1.25, 1), 0x3c4428), col(cyl(0.008, 0.008, 0.045, 8, 'y'), 0x8a8a80).translate(0, 0.05, 0), col(mv(bev(0.008, 0.07, 0.012, 0.002), 0.017, 0.028, 0), 0x77776c)])); }
 export function vogGeo(): G { return (cache.vog ??= merge([col(cyl(0.022, 0.022, 0.09, 12, 'y'), 0x47502f), col(cyl(0.02, 0.008, 0.03, 12, 'y'), 0xb8a14a).rotateX(Math.PI).translate(0, -0.06, 0), col(mv(bev(0.07, 0.035, 0.004, 0.001), 0, 0.07, 0), 0xcc5522), col(mv(bev(0.004, 0.035, 0.07, 0.001), 0, 0.07, 0), 0xcc5522)])); }
 
 
 // ───────────────────────────── vehicles (−Z forward, origin on the ground)
-export interface VehModel { hull: G; wheel?: G; turret?: G; gun?: G; wheels: { x: number; y: number; z: number; r: number; w: number }[]; turretPos: THREE.Vector3; gunPos: THREE.Vector3; muzzle: number; size: THREE.Vector3; tracked: boolean }
+export interface VehModel { hull: G; wheel?: G; turret?: G; gun?: G; wheels: { x: number; y: number; z: number; r: number; w: number }[]; turretPos: THREE.Vector3; gunPos: THREE.Vector3; muzzle: number; /** half extents (x = width/2, z = length/2) used by collision and hit tests */ size: THREE.Vector3; tracked: boolean; mat?: THREE.Material; mat2?: THREE.Material; wreck?: THREE.Material }
 const D1 = 0x8d9270, DK = 0x1c1d1b, RB = 0x101010, GL = 0x0a1012, TR = 0x24221f;
 const roadWheel = (r: number, w: number) => merge([col(cyl(r, r, w, 18, 'x'), RB), col(cyl(r * 0.74, r * 0.74, w + 0.02, 14, 'x'), D1, 0.8), col(cyl(r * 0.2, r * 0.2, w + 0.06, 8, 'x'), DK)]);
 export function vehicleModel(kind: 'tank' | 'bmp' | 'uaz' | 'truck' | 'humvee'): VehModel {
@@ -87,9 +91,52 @@ export function vehicleModel(kind: 'tank' | 'bmp' | 'uaz' | 'truck' | 'humvee'):
     const O = 0x6d7350; const h: G[] = [col(prof([[-1.95, 0.52], [-1.95, 1.02], [-0.85, 1.14], [-0.85, 1.06], [1.85, 1.06], [1.9, 0.5]], 1.55, 0.03), O), col(bev(1.62, 0.09, 3.9, 0.02), DK).translate(0, 0.47, 0), col(mv(bev(1.5, 0.62, 0.05, 0.01), 0, 1.4, -0.72, 0.22), GL), col(mv(bev(1.58, 0.05, 0.06, 0.01), 0, 1.72, -0.62), O), col(bev(1.5, 0.05, 2.2, 0.02), 0x525838).translate(0, 1.92, 0.7), col(mv(bev(0.12, 0.34, 1.2, 0.02), 0, 0.98, -1.35), O, 0.95), col(bev(1.66, 0.14, 0.12, 0.02), DK).translate(0, 0.52, -2.02), col(bev(1.0, 0.32, 0.04, 0.01), DK).translate(0, 0.8, -1.97)]; for (const s of [-1, 1]) { h.push(col(cyl(0.1, 0.1, 0.06, 12), 0xcfcab0).translate(s * 0.62, 0.86, -1.98), col(mv(bev(0.05, 0.9, 0.05, 0.008), s * 0.74, 1.5, -0.3, 0.1), O), col(mv(bev(0.05, 0.9, 0.05, 0.008), s * 0.74, 1.5, 0.55), O), col(mv(bev(0.05, 0.9, 0.05, 0.008), s * 0.74, 1.5, 1.72), O), col(bev(0.3, 0.09, 0.95, 0.03), O, 0.9).translate(s * 0.72, 0.92, -1.25), col(bev(0.3, 0.09, 0.95, 0.03), O, 0.9).translate(s * 0.72, 0.92, 1.2), col(bev(0.42, 0.12, 0.45, 0.03), 0x33362a).translate(s * 0.38, 0.92, 0.1), col(mv(bev(0.42, 0.5, 0.1, 0.03), s * 0.38, 1.2, 0.34, -0.15), 0x33362a)); } h.push(col(mv(new THREE.TorusGeometry(0.17, 0.014, 6, 18), -0.38, 1.2, -0.38, 0.5), DK), col(cyl(0.33, 0.33, 0.17, 16), RB).translate(0.25, 0.95, 2.02), col(bev(1.3, 0.1, 0.5, 0.03), 0x33362a).translate(0, 0.92, 1.1));
     m = { hull: boxUV(merge(h), 0.5), wheels: [[-1, -1.22], [1, -1.22], [-1, 1.18], [1, 1.18]].map(([s, z]) => ({ x: s * 0.72, y: 0.38, z, r: 0.38, w: 0.2 })), turretPos: new THREE.Vector3(), gunPos: new THREE.Vector3(), muzzle: 0, size: new THREE.Vector3(0.86, 0.95, 2.0), tracked: false };
   } else if (kind === 'humvee') {
-    // HMMWV M998 visual meshes from Project Chrono (BSD-3-Clause), converted to game axes (see CREDITS.md)
-    const body = flatten(models.humvee_body).geo; const wheel = flatten(models.humvee_wheel).geo;
-    m = { hull: boxUV(body, 0.5), wheel: boxUV(wheel, 0.5), wheels: [[-0.79, -1.689], [0.79, -1.689], [-0.79, 1.689], [0.79, 1.689]].map(([x, z]) => ({ x, y: 0.47, z, r: 0.47, w: 0.32 })), turretPos: new THREE.Vector3(), gunPos: new THREE.Vector3(), muzzle: 0, size: new THREE.Vector3(2.5, 2.05, 4.8), tracked: false };
+    // HMMWV M998 built from the same primitives as the other vehicles. (The imported Project Chrono scan
+    // that used to be here is a 4 mm triangle soup riddled with 3 m slivers — it rendered as a black,
+    // inside-out web. See CREDITS.md for the original asset.)
+    const OD = 0x6d7350, OD2 = 0x78805a, DARK = 0x1c1d1b, GLASS = 0x0a1012, LAMP = 0xcfcaa8, AMBER = 0x8a4a18;
+    const h: G[] = [];
+    // body tub with cut-out wheel arches, sloped nose and belt line
+    h.push(col(prof([[-2.30, 0.56], [-2.06, 0.56], [-2.06, 0.93], [-1.26, 0.93], [-1.26, 0.56], [1.26, 0.56], [1.26, 0.93], [2.06, 0.93], [2.06, 0.56], [2.30, 0.56], [2.32, 1.00], [0.86, 1.06], [-1.10, 1.06], [-2.30, 1.00]], 2.12, 0.03), OD));
+    // hood with a raised centre panel
+    h.push(col(prof([[-2.29, 1.02], [-2.26, 1.15], [-1.16, 1.21], [-1.10, 1.06]], 2.02, 0.02), OD2), col(bev(1.20, 0.03, 1.06, 0.01), OD).translate(0, 1.205, -1.70));
+    // cabin shell: windshield rake, roof, rear wall
+    h.push(col(prof([[-1.10, 1.04], [-0.66, 1.86], [0.70, 1.88], [0.80, 1.04]], 2.02, 0.02), OD));
+    // rear window on the cab's back wall
+    h.push(col(bev(1.06, 0.44, 0.03), GLASS).translate(0, 1.50, 0.79));
+    // glass: windshield slab on the rake, side windows slightly proud of the skin
+    h.push(col(mv(bev(1.74, 0.90, 0.035), 0, 1.46, -0.90, 0.50), GLASS));
+    for (const s2 of [-1, 1]) {
+      h.push(col(bev(0.03, 0.40, 1.12), GLASS).translate(s2 * 1.025, 1.56, 0.07), col(bev(0.02, 0.006, 0.10), DARK).translate(s2 * 1.03, 1.74, 0.40));
+      h.push(col(bev(0.02, 0.50, 0.02), DARK).translate(s2 * 1.04, 0.80, -0.10), col(bev(0.02, 0.50, 0.02), DARK).translate(s2 * 1.04, 0.80, 0.66));
+      h.push(col(bev(0.10, 0.03, 0.03), DARK).translate(s2 * 1.05, 1.01, 0.24));
+      // fender flares over both arches
+      for (const z of [-1.68, 1.68]) h.push(col(mv(bev(0.06, 0.09, 1.02, 0.02), s2 * 1.06, 0.94, z), DARK));
+      // mirrors on stalks
+      h.push(col(bev(0.04, 0.04, 0.30), DARK).translate(s2 * 1.10, 1.30, -1.02), col(bev(0.03, 0.20, 0.13), DARK, 0.4).translate(s2 * 1.19, 1.42, -1.06));
+      // tail lights
+      h.push(col(bev(0.10, 0.18, 0.05), 0x5a1410).translate(s2 * 0.86, 0.88, 2.33));
+    }
+    // cargo bed: floor, side walls, bulkhead and tailgate
+    h.push(col(bev(2.12, 0.06, 1.40, 0.02), OD2).translate(0, 1.06, 1.60));
+    for (const s2 of [-1, 1]) h.push(col(bev(0.07, 0.44, 1.44, 0.02), OD).translate(s2 * 1.02, 1.28, 1.60));
+    h.push(col(bev(2.12, 0.44, 0.07, 0.02), OD).translate(0, 1.28, 2.28), col(bev(2.12, 0.44, 0.07, 0.02), OD).translate(0, 1.28, 0.86));
+    // roof cap, hatch ring and antenna base
+    h.push(col(bev(2.06, 0.05, 1.44, 0.02), OD2).translate(0, 1.90, 0.02), col(cyl(0.40, 0.40, 0.06, 16, 'y'), OD).translate(-0.05, 1.93, -0.10));
+    h.push(col(cyl(0.012, 0.012, 1.10, 5, 'y'), DARK).translate(-0.86, 2.30, 1.86), col(cyl(0.06, 0.05, 0.10, 8, 'y'), DARK).translate(-0.86, 1.78, 1.86));
+    // nose: bumper, grille, headlights, brush guard
+    h.push(col(bev(2.16, 0.20, 0.16, 0.03), DARK).translate(0, 0.62, -2.38), col(bev(1.46, 0.30, 0.06), DARK).translate(0, 0.90, -2.34));
+    for (const s2 of [-1, 1]) h.push(col(cyl(0.115, 0.115, 0.05, 14), LAMP).translate(s2 * 0.76, 0.94, -2.35), col(bev(0.16, 0.09, 0.05), AMBER).translate(s2 * 0.45, 0.72, -2.36));
+    for (const s2 of [-1, 1]) h.push(col(bev(0.06, 0.52, 0.06), DARK).translate(s2 * 0.52, 0.94, -2.42));
+    h.push(col(bev(1.10, 0.07, 0.06), DARK).translate(0, 1.14, -2.42), col(bev(1.10, 0.06, 0.06), DARK).translate(0, 0.76, -2.42));
+    // rear-mounted spare wheel
+    h.push(col(cyl(0.40, 0.40, 0.19, 20), DARK).translate(0, 1.42, 2.42), col(cyl(0.17, 0.17, 0.21, 12), OD).translate(0, 1.42, 2.43));
+    m = {
+      hull: boxUV(merge(h), 0.5), wheels: [[-1, -1.68], [1, -1.68], [-1, 1.68], [1, 1.68]].map(([sx, z]) => ({ x: sx * 0.90, y: 0.47, z, r: 0.47, w: 0.32 })),
+      turretPos: new THREE.Vector3(), gunPos: new THREE.Vector3(), muzzle: 0, tracked: false,
+      // half extents; the old values (2.5, 2.05, 4.8) were full sizes used as half extents -> 5 x 9.6 m hitbox
+      size: new THREE.Vector3(1.10, 0.98, 2.36),
+    };
   } else {
     const O = 0x6d7350; const h: G[] = [col(prof([[-3.5, 0.75], [-3.5, 1.55], [-2.35, 1.72], [-2.1, 2.5], [-0.75, 2.55], [-0.7, 0.75]], 2.2, 0.04), O), col(mv(bev(2.0, 0.62, 0.05, 0.01), 0, 2.1, -2.27, 0.32), GL), col(bev(2.4, 0.12, 4.4, 0.02), 0x3b3a2e).translate(0, 1.12, 1.6), col(bev(0.9, 0.2, 6.9, 0.02), DK).translate(0, 0.78, 0.2), col(bev(2.3, 0.2, 0.2, 0.03), DK).translate(0, 0.72, -3.6), col(bev(1.5, 0.6, 0.06, 0.01), DK).translate(0, 1.2, -3.53)]; for (const s of [-1, 1]) h.push(col(bev(0.05, 0.62, 4.4, 0.01), O, 0.9).translate(s * 1.18, 1.5, 1.6), col(mv(bev(0.02, 0.5, 0.7, 0.01), s * 1.115, 2.15, -1.5), GL), col(cyl(0.12, 0.12, 0.06, 12), 0xcfcab0).translate(s * 0.88, 1.2, -3.55), col(cyl(0.3, 0.3, 1.0, 12), O, 0.8).translate(s * 0.9, 0.85, -0.1)); const tarp = new THREE.CylinderGeometry(1.2, 1.2, 4.3, 14, 1, false, -Math.PI / 2, Math.PI); tarp.rotateX(-Math.PI / 2); tarp.scale(1, 0.85, 1); h.push(col(tarp, 0x4c5138).translate(0, 1.85, 1.6));
     m = { hull: boxUV(merge(h), 0.4), wheels: [[-1, -2.5], [1, -2.5], [-1, 1.2], [1, 1.2], [-1, 2.55], [1, 2.55]].map(([s, z]) => ({ x: s * 1.0, y: 0.58, z, r: 0.58, w: 0.32 })), turretPos: new THREE.Vector3(), gunPos: new THREE.Vector3(), muzzle: 0, size: new THREE.Vector3(1.2, 1.35, 3.7), tracked: false };

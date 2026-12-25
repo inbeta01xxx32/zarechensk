@@ -12,7 +12,7 @@ import { Ragdoll, Rig } from './rig';
 import { View } from './post';
 import { U } from './fx';
 import { poi, POIS, ROADS } from './land';
-import { clamp, gauss, pick, rand, V } from './util';
+import { clamp, gauss, lerp, pick, rand, smooth, V } from './util';
 import { Mission, MISSIONS, type Spawn } from './missions';
 import { readLoadout, saveLoadout, type Loadout } from './loadout';
 
@@ -56,14 +56,14 @@ export class Game {
   lock() { try { const r = this.w.gl.domElement.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* touch devices have no pointer lock */ } this.audio.resume(); }
 
   start(cfg: GameConfig) {
-    this.audio.kick(); this.resetWorld(); this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, start: performance.now() }; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
+    this.audio.kick(); this.resetWorld(); clearTimeout(this.endT); this.endT = undefined; this.deathT = 0; this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, start: performance.now() }; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
     if (cfg.mode === 'campaign') { const d = MISSIONS.find(m => m.id === cfg.mission) ?? MISSIONS[0]; this.availableDrones = d.drones; this.mission = new Mission(this, d, this.checkpoint); this.player.place(d.start[0], d.start[1], d.yaw); for (const s of d.spawn) this.spawn(s); for (let i = 0; i < this.checkpoint; i++) for (const s of d.phases[i].spawns ?? []) this.spawn(s); this.mission.start(); }
     else { this.mission = null; this.availableDrones = ['fpv', 'fiber', 'recon', 'bomber']; const p = poi('west'); this.player.place(p.x - 25, p.z - 80, -1.57); this.startSandbox(); }
     this.buildCover(); this.makeMap(); this.running = true; this.paused = false; this.last = performance.now(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.frame); this.msg(cfg.mode === 'sandbox' ? 'FREE BATTLE · 16 km² · F6 sandbox tools · M map (click to redeploy)' : 'Mission started', 'info', 7);
   }
   resetWorld() {
     for (const s of this.soldiers) s.remove(); this.soldiers = []; for (const v of this.vehicles) v.remove(); this.vehicles = []; for (const d of [...this.drones]) d.remove(); this.drones = []; for (const d of this.devices) this.w.scene.remove(d.group); this.devices = [];
-    for (const r of this.rags) { this.w.scene.remove(r.rig.mesh, r.rig.gun); r.rig.skel.dispose(); } this.rags = []; for (const s of this.structs) s.remove(); this.structs = []; this.shrap.length = 0; this.bul.clear(); this.projs.clear(); this.marks = []; this.artyQueue = []; this.smokes = []; this.fires = []; this.piloting = null; this.coverGrid.clear(); this.shared = [null, null]; this.audio.stopAll(); this.supplyGroup.clear(); this.supply = []; this.missionSpawned.clear();
+    for (const r of this.rags) { this.w.scene.remove(r.rig.mesh, r.rig.gun); r.rig.skel.dispose(); } this.rags = []; for (const s of this.structs) s.remove(); this.structs = []; this.shrap.length = 0; this.bul.clear(); this.projs.clear(); this.marks = []; this.artyQueue = []; this.smokes = []; this.fires = []; this.piloting = null; this.coverGrid.clear(); this.shared = [null, null]; this.audio.stopAll(); this.supplyGroup.clear(); this.supply = []; this.missionSpawned.clear(); this.playerBody = null; this.deathT = 0; this.w.fx.resetDecals();
   }
   dispose() { this.running = false; cancelAnimationFrame(this.raf); this.resetWorld(); this.audio.stopAll(); }
 
@@ -157,13 +157,35 @@ export class Game {
     this.cmdMarks = this.cmdMarks.filter(c => this.time - c.t < 180); this.cmdMarks.push({ x, z, kind, t: this.time }); if (this.cmdMarks.length > 8) this.cmdMarks.shift();
     this.msg(`${sel ? 'Teammate' : 'Fireteam'}: ${kind === 'attack' ? 'attack' : 'defend'} marked grid`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
   }
-  playerDied(by: Target | null, why: string) { this.dead = true; this.deathWhy = why + (by && 'type' in by ? ' · ' + (by as { type?: string }).type : ''); this.piloting && (this.piloting.piloted = false); this.audio.concuss(0.7); this.spawnPlayerBody(by); setTimeout(() => this.onEnd?.(false), 2600); }
+  playerDied(by: Target | null, why: string) {
+    if (this.dead) return; // bleeding out after the killing hit must not re-run the death sequence
+    this.dead = true; this.deathWhy = why + (by && 'type' in by ? ' · ' + (by as { type?: string }).type : ''); this.piloting && (this.piloting.piloted = false); this.audio.concuss(0.7);
+    this.player.vm.root.visible = false; this.spawnPlayerBody(by); this.deathT = 0;
+    clearTimeout(this.endT); this.endT = setTimeout(() => this.onEnd?.(false), 2600);
+  }
   /** The player's own body goes limp (with a brief reactive jerk) instead of vanishing. */
   private spawnPlayerBody(by: Target | null) {
     const pl = this.player, rig = new Rig(0); rig.place(pl.pos.x, pl.pos.y, pl.pos.z, pl.yaw); this.w.scene.add(rig.mesh); rig.setLod(false);
     rig.pose(0.016, { speed: 0, fwd: 1, crouch: 0, prone: 0, aim: 0, pitch: 0, gun: 'ak', reload: 0, lean: 0, flinch: 1, noGun: true });
     const rag = new Ragdoll(rig, this.w.phys, V(0, 0, 0), { tone: 0.3 }); const dir = by && 'pos' in by ? pl.pos.clone().sub((by as Target).pos).setY(0.2).normalize() : V(-Math.sin(pl.yaw), 0.2, -Math.cos(pl.yaw));
-    rag.impulse(pl.pos.clone().add(V(0, 1.2, 0)), dir, 120, 0.7); rag.origin.copy(pl.pos); this.rags.push({ rig, rag, f: 0, gun: 'ak', looted: true }); this.w.fx.bloodPool(pl.pos, 1.6);
+    rag.impulse(pl.pos.clone().add(V(0, 1.2, 0)), dir, 120, 0.7); rag.origin.copy(pl.pos); this.playerBody = rag;
+    this.addCorpse({ rig, rag, f: 0, gun: 'ak', looted: true }); this.w.fx.bloodPool(pl.pos, 1.6);
+    // a fixed shoulder-height vantage of the body, reached over the first second
+    const a = pl.yaw + 2.3; this.deathCamPos.set(pl.pos.x + Math.sin(a) * 4.6, pl.pos.y + 2.2, pl.pos.z + Math.cos(a) * 4.6); this.deathCamFrom.copy(this.w.cam.position);
+  }
+  /** Corpse list is bounded: the oldest body is retired once the field is littered. */
+  addCorpse(c: Corpse) {
+    this.rags.push(c); if (this.rags.length > 40) { const o = this.rags.shift()!; if (o.rag === this.playerBody) this.playerBody = null; this.w.scene.remove(o.rig.mesh, o.rig.gun); o.rig.skel.dispose(); }
+  }
+  private playerBody: Ragdoll | null = null; private deathT = 0; private endT: ReturnType<typeof setTimeout> | undefined; private deathCamPos = V(); private deathCamFrom = V();
+  /** Slow push-in on the corpse instead of a frozen first-person camera. */
+  private deathCam(dt: number) {
+    const rag = this.playerBody; if (!rag) return; const cam = this.w.cam; this.deathT += dt;
+    const k = smooth(0, 1, Math.min(1, this.deathT / 1.2)), hip = rag.p[0], at = rag.p[1];
+    cam.position.set(lerp(this.deathCamFrom.x, this.deathCamPos.x, k), lerp(this.deathCamFrom.y, this.deathCamPos.y, k), lerp(this.deathCamFrom.z, this.deathCamPos.z, k));
+    cam.position.y += Math.sin(this.deathT * 9) * 0.008 * this.shakeV;
+    cam.lookAt(at.x, at.y, at.z); cam.fov = lerp(this.fov, 58, k); cam.updateProjectionMatrix();
+    void hip;
   }
   /** In drone mode the operator's body is shown at their position, idling. */
   private ghost?: Rig;
@@ -173,7 +195,7 @@ export class Game {
     const G = this.ghost, pl = this.player; G.mesh.visible = true; G.place(pl.pos.x, pl.pos.y, pl.pos.z, pl.yaw); G.setLod(false);
     G.pose(dt, { speed: 0, fwd: 1, crouch: 0, prone: 0, aim: 0, pitch: 0, gun: 'ak', reload: 0, lean: 0, flinch: 0, noGun: true });
   }
-  missionComplete() { this.victory = true; const t = Math.round((performance.now() - this.stats.start) / 1000); const save = JSON.parse(localStorage.getItem('zarechensk.progress') ?? '{}') as { unlocked?: number; best?: Record<string, number> }; const i = MISSIONS.findIndex(m => m.id === this.mission?.def.id); save.unlocked = Math.max(save.unlocked ?? 0, Math.min(MISSIONS.length - 1, i + 1)); save.best ??= {}; save.best[this.mission!.def.id] = Math.max(save.best[this.mission!.def.id] ?? 0, this.stats.score); localStorage.setItem('zarechensk.progress', JSON.stringify(save)); this.msg(`OPERATION COMPLETE · ${t}s · ${this.stats.kills} KILLS`, 'good', 8); setTimeout(() => this.onEnd?.(true), 1500); }
+  missionComplete() { this.victory = true; const t = Math.round((performance.now() - this.stats.start) / 1000); const save = JSON.parse(localStorage.getItem('zarechensk.progress') ?? '{}') as { unlocked?: number; best?: Record<string, number> }; const i = MISSIONS.findIndex(m => m.id === this.mission?.def.id); save.unlocked = Math.max(save.unlocked ?? 0, Math.min(MISSIONS.length - 1, i + 1)); save.best ??= {}; save.best[this.mission!.def.id] = Math.max(save.best[this.mission!.def.id] ?? 0, this.stats.score); localStorage.setItem('zarechensk.progress', JSON.stringify(save)); this.msg(`OPERATION COMPLETE · ${t}s · ${this.stats.kills} KILLS`, 'good', 8); clearTimeout(this.endT); this.endT = setTimeout(() => this.onEnd?.(true), 1500); }
   backblast(p: THREE.Vector3, d: THREE.Vector3) { for (let i = 0; i < 22; i++) this.w.fx.spawn(i % 2, p.x, p.y, p.z, d.x * rand(2, 9) + gauss(), d.y * rand(2, 9) + gauss(), d.z * rand(2, 9) + gauss(), rand(0.5, 1.4), 0.3, 2, 0.5, 0.46, 0.4, 0.35, 1, 2, 0, 0.8); this.audio.play('exp2', { pos: p, gain: 0.35, rate: 1.4 }); }
   throwAt(s: Soldier, at: THREE.Vector3) { const p = s.eye(V()), d = at.clone().sub(p), L = Math.hypot(d.x, d.z); const T = clamp(L / 14, 0.8, 2); const v = V(d.x / T, d.y / T + 4.9 * T, d.z / T); this.projs.add('frag', p, v, s.f, s, 2.6); this.audio.play('click', { pos: p, gain: 0.4 }); }
   smoke(p: THREE.Vector3) { this.smokes.push({ p: p.clone(), t: 0, k: 1 }); this.audio.play('exp2', { pos: p, gain: 0.25, rate: 1.8 }); }
@@ -269,7 +291,7 @@ export class Game {
     if (I.hit('KeyG') && this.piloting) this.markAtReticle(); if (I.hit('KeyX')) { if (this.piloting && (this.piloting.type === 'fpv' || this.piloting.type === 'fiber')) this.detonate(); else if (this.piloting) this.callArty(); }
     if (I.hit('KeyB')) this.orderSquad('attack'); if (I.hit('KeyC') && !this.piloting && this.mission?.def.arty && I.down('ShiftLeft')) this.callArty(); if (I.hit('F6') && this.cfg.mode === 'sandbox') this.onPause?.('sandbox');
     if (I.hit('Escape')) this.pause(); if (I.hit('KeyM') || I.hit('Tab')) this.onPause?.('map'); if (I.hit('KeyU')) this.onPause?.('hangar');
-    if (this.piloting) this.pilotInput(dt); this.ghostBody(dt); this.player.update(dt);
+    if (this.piloting) this.pilotInput(dt); this.ghostBody(dt); this.player.update(dt); if (this.dead) this.deathCam(dt);
     this.regrid(); const near = this.nearBuf; near.length = 0; for (const s of this.soldiers) if (s.alive) near.push(s); near.sort((a, b) => a.pos.distanceToSquared(this.player.pos) - b.pos.distanceToSquared(this.player.pos)); let n = 0; for (const s of near) { const d2 = s.pos.distanceToSquared(this.player.pos); if (!s.alive) continue; const dd = Math.sqrt(d2); if (dd > 950) continue; const every = dd < 300 ? 1 : dd < 500 ? 2 : 5; if ((this.tick + s.id) % every) continue; s.update(dt * every); if (++n > 64) break; }
     for (let i = 0; i < this.vehicles.length; i++) { const v = this.vehicles[i], d2 = v.pos.distanceToSquared(this.player.pos); if (v.driver === 'player' || d2 < 700 * 700) v.update(dt); else if (d2 < 1700 * 1700 && ((this.tick + i) & 3) === 0) v.update(dt * 4); } for (const d of [...this.drones]) if (!d.gone) d.update(dt); this.drones = this.drones.filter(d => !d.gone);
     this.bul.update(dt); this.projs.update(dt);
@@ -285,7 +307,7 @@ export class Game {
       const r = 0.6; let gone = false;
       if (this.player.alive && !this.player.veh && this.player.pos.distanceToSquared(s.p) < r * r) { this.player.hurt(s.dmg, s.p, s.by, 'shrapnel'); gone = true; }
       else for (const st of this.structs) if (st.alive && st.pos.distanceToSquared(s.p) < (st.size.x * 0.62 + 0.6) ** 2) { st.hurt(s.dmg, s.p, s.by); gone = true; break; }
-      if (!gone) for (const v of this.vehicles) if (v.alive && v.pos.distanceToSquared(s.p) < (v.hitR + 0.3) ** 2) { v.hurt(s.dmg, s.p, s.by, false); gone = true; break; }
+      if (!gone) for (const v of this.vehicles) if (v.alive && v.contains(s.p, 0.35)) { v.hurt(s.dmg, s.p, s.by, false); gone = true; break; }
       if (!gone) for (const so of this.nearSoldiers(s.p.x, s.p.z, r)) { so.hurt(s.dmg, s.p, V(0, 1, 0), s.by, 'body'); gone = true; break; }
       if (gone) this.shrap.splice(i, 1);
     }
