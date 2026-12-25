@@ -8,7 +8,7 @@ import { Vehicle, type VehKind } from './vehicles';
 import { Drone, DRONE, PAYLOADS, type DroneKind, type PayloadId } from './drones';
 import { Ballistics, Projectiles, GUN, type Target } from './combat';
 import { Struct, type StructKind } from './destruction';
-import type { Ragdoll, Rig } from './rig';
+import { Ragdoll, Rig } from './rig';
 import { View } from './post';
 import { U } from './fx';
 import { poi, POIS, ROADS } from './land';
@@ -112,12 +112,12 @@ export class Game {
     const sphere = (cx: number, cy: number, cz: number, r: number) => { const rx = cx - ox, ry = cy - oy, rz = cz - oz, t = rx * dx + ry * dy + rz * dz; if (t < -r || t > best + r) return -1; const d2 = rx * rx + ry * ry + rz * rz - t * t; if (d2 > r * r) return -1; const q = t - Math.sqrt(Math.max(0, r * r - d2)); return q >= 0 && q < best ? q : -1; };
     for (const s of this.soldiers) {
       if (!s.alive || s === who || s.f === f) continue; const h = s.prone > 0.5 ? 0.45 : 1.75 - s.crouch * 0.42; const rx = s.pos.x - ox, rz = s.pos.z - oz, ry = s.pos.y + h * 0.5 - oy; const tc = rx * dx + ry * dy + rz * dz; if (tc < -1 || tc > best + 1 || rx * rx + ry * ry + rz * rz - tc * tc > 1.3) continue;
-      const head = sphere(s.pos.x, s.pos.y + h - 0.08, s.pos.z, 0.14 + pad), chest = sphere(s.pos.x, s.pos.y + h * 0.73, s.pos.z, 0.28 + pad), hip = sphere(s.pos.x, s.pos.y + h * 0.53, s.pos.z, 0.24 + pad), leg = sphere(s.pos.x, s.pos.y + h * 0.25, s.pos.z, 0.23 + pad); const t = head >= 0 ? head : Math.min(...[chest, hip, leg].filter(q => q >= 0)); if (!isFinite(t) || t < 0 || t >= best) continue; const part = head >= 0 ? 'head' : leg >= 0 && chest < 0 && hip < 0 ? 'leg' : 'body'; best = t; out = { t, hit: (d, p, dir, b) => { if (b && (b as { who?: Target }).who === this.player) { this.player.hits++; this.hitmark(!s.alive || s.hp - d * (part === 'head' ? 4 : 0.85) <= 0); } this.w.fx.impact('flesh', p, V(-dx, -dy, -dz), 1); s.hurt(d, p, dir, who, part); } };
+      const head = sphere(s.pos.x, s.pos.y + h - 0.08, s.pos.z, 0.14 + pad), chest = sphere(s.pos.x, s.pos.y + h * 0.73, s.pos.z, 0.28 + pad), hip = sphere(s.pos.x, s.pos.y + h * 0.53, s.pos.z, 0.24 + pad), leg = sphere(s.pos.x, s.pos.y + h * 0.25, s.pos.z, 0.23 + pad); const t = head >= 0 ? head : Math.min(...[chest, hip, leg].filter(q => q >= 0)); if (!isFinite(t) || t < 0 || t >= best) continue; const part = head >= 0 ? 'head' : leg >= 0 && chest < 0 && hip < 0 ? 'leg' : 'body'; best = t; out = { t, hit: (d, p, dir, b) => { if (b && (b as { who?: Target }).who === this.player) { this.player.hits++; this.hitmark(!s.alive || s.hp - d * (part === 'head' ? 4 : 0.85) <= 0); } this.w.fx.impact('flesh', p, V(-dx, -dy, -dz), 1); this.w.fx.blood(p, { x: dx, y: dy, z: dz }, part === 'head' ? 1.6 : 1); s.hurt(d, p, dir, who, part); } };
     }
-    for (const v of this.vehicles) { if (v === who || v.f === f) continue; const t = v.ray(ox, oy, oz, dx, dy, dz, best, pad); if (t >= 0 && t < best) { best = t; out = { t, hit: (d, p, _dir, b) => { const heat = !b || (b as { pen?: number }).pen === undefined; v.hurt(d, p, who, heat); if (!heat) this.w.fx.impact('metal', p, V(-dx, -dy, -dz), 1); if (who === this.player) { this.player.hits++; if (v.type === 'uaz' || v.type === 'truck') this.hitmark(false); } } }; } }
+    for (const v of this.vehicles) { if (v === who || v.f === f) continue; const t = v.ray(ox, oy, oz, dx, dy, dz, best, pad); if (t >= 0 && t < best) { best = t; out = { t, hit: (d, p, _dir, b) => { const heat = !b || (b as { pen?: number }).pen === undefined; v.hurt(d, p, who, heat); if (!heat) this.w.fx.impact('metal', p, V(-dx, -dy, -dz), 1); if (who === this.player) { this.player.hits++; if (v.type === 'uaz' || v.type === 'truck' || v.type === 'humvee') this.hitmark(false); } } }; } }
     for (const d of this.drones) { if (d.gone || d === who || d.f === f) continue; const t = sphere(d.pos.x, d.pos.y, d.pos.z, DRONE[d.type].r + 0.14 + pad); if (t >= 0 && t < best) { best = t; out = { t, hit: (dm, _p, _di) => { if (who === this.player) this.player.hits++; d.hurt(dm, who); } }; } }
     for (const s of this.structs) { if (!s.alive) continue; const t = s.ray(ox, oy, oz, dx, dy, dz, best, pad); if (t >= 0 && t < best) { best = t; const ep = V(ox, oy, oz).addScaledVector(V(dx, dy, dz), t); out = { t, hit: (dm, _p) => s.hurt(dm * 0.5, ep, who) }; } }
-    if (f === 1 && this.player.alive && who !== this.player && !this.player.veh ) { const h = this.player.eyeH(); for (const [hh, r, mul] of [[h - 0.06, 0.17, 1.4], [h * 0.68, 0.31, 1], [h * 0.3, 0.24, 0.7]] as const) { const t = sphere(this.player.pos.x, this.player.pos.y + hh, this.player.pos.z, r + pad); if (t >= 0 && t < best) { best = t; out = { t: t, hit: (d, _p, _di) => this.player.hurt(d * mul * this.dmgK, V(ox, oy, oz), who, 'gunfire') }; } } }
+    if (f === 1 && this.player.alive && who !== this.player && !this.player.veh ) { const h = this.player.eyeH(); for (const [hh, r, mul] of [[h - 0.06, 0.17, 1.4], [h * 0.68, 0.31, 1], [h * 0.3, 0.24, 0.7]] as const) { const t = sphere(this.player.pos.x, this.player.pos.y + hh, this.player.pos.z, r + pad); if (t >= 0 && t < best) { best = t; out = { t: t, hit: (d, _p, _di) => { this.w.fx.blood(V(ox, oy, oz).addScaledVector(V(dx, dy, dz), t), { x: dx, y: dy, z: dz }, 1.2); this.player.hurt(d * mul * this.dmgK, V(ox, oy, oz), who, 'gunfire'); } }; } } }
     else if (f === 1 && this.player.veh && this.player.veh.alive && who !== this.player.veh) { const v = this.player.veh; const t = v.ray(ox, oy, oz, dx, dy, dz, best, pad); if (t >= 0 && t < best) { best = t; out = { t, hit: (d, p, _di, b) => { const heat = !b || (b as { pen?: number }).pen === undefined; v.hurt(d, p, who, heat); if (!heat && Math.random() < 0.14) this.player.hurt(d * 0.35, p, who, 'spall'); } }; } }
     return out;
   }
@@ -143,7 +143,36 @@ export class Game {
   vehKilled(v: Vehicle, by: Target | null) { if (v.f === 1) { this.stats.vehKills++; this.stats.score += 400; this.msg(`${v.tag ? 'TARGET DESTROYED' : 'VEHICLE DESTROYED'} · ${v.type.toUpperCase()}`, 'good', 3); this.mission?.event('destroy', v); if (by && !this.piloting?.ai && (by === this.player || (by as unknown) === this.piloting)) this.mission?.event('dronekill', v); } }
   droneKilled(by: Target | null) { this.stats.droneKills++; this.stats.score += 150; if (by === this.player) this.msg('HOSTILE DRONE DOWN', 'good', 2); }
   droneGone(d: Drone) { if (this.piloting === d) { this.piloting = null; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.w.post.u.sig.value = 1; this.msg('Drone link closed', 'info', 2); if (this.w?.cam) { this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); } } }
-  playerDied(by: Target | null, why: string) { this.dead = true; this.deathWhy = why + (by && 'type' in by ? ' · ' + (by as { type?: string }).type : ''); this.piloting && (this.piloting.piloted = false); this.audio.concuss(0.7); setTimeout(() => this.onEnd?.(false), 1200); }
+  /** Map orders: click a teammate to select, click ground to send the selected teammate (or the nearby fireteam) to attack or defend. */
+  cmdMode: 'attack' | 'defend' = 'attack'; selMate: Soldier | null = null; cmdMarks: { x: number; z: number; kind: 'attack' | 'defend'; t: number }[] = [];
+  mapClick(x: number, z: number) {
+    if (this.dead) return;
+    let mate: Soldier | null = null, bd = 60; for (const s of this.soldiers) if (s.alive && s.f === 0) { const d = Math.hypot(s.pos.x - x, s.pos.z - z); if (d < bd) { bd = d; mate = s; } }
+    if (mate) { this.selMate = this.selMate === mate ? null : mate; this.msg(this.selMate ? 'Teammate selected · click ground to order' : 'Teammate deselected', 'radio', 2); this.audio.play('squelch', { bus: 'ui', gain: 0.5 }); return; }
+    const kind = this.cmdMode, at = V(x, 0, z); at.y = this.w.land.h(x, z);
+    const sel = this.selMate && this.selMate.alive ? this.selMate : null;
+    const team = sel ? [sel] : this.soldiers.filter(s => s.alive && s.f === 0 && s.pos.distanceTo(this.player.pos) < 260);
+    if (!team.length) { this.msg('No friendlies in range to order', 'radio', 3); return; }
+    for (const s of team) s.command(kind === 'attack' ? { kind: 'attack', p: at.clone(), r: 14 } : { kind: 'hold', p: at.clone(), r: 14 });
+    this.cmdMarks = this.cmdMarks.filter(c => this.time - c.t < 180); this.cmdMarks.push({ x, z, kind, t: this.time }); if (this.cmdMarks.length > 8) this.cmdMarks.shift();
+    this.msg(`${sel ? 'Teammate' : 'Fireteam'}: ${kind === 'attack' ? 'attack' : 'defend'} marked grid`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+  }
+  playerDied(by: Target | null, why: string) { this.dead = true; this.deathWhy = why + (by && 'type' in by ? ' · ' + (by as { type?: string }).type : ''); this.piloting && (this.piloting.piloted = false); this.audio.concuss(0.7); this.spawnPlayerBody(by); setTimeout(() => this.onEnd?.(false), 2600); }
+  /** The player's own body goes limp (with a brief reactive jerk) instead of vanishing. */
+  private spawnPlayerBody(by: Target | null) {
+    const pl = this.player, rig = new Rig(0); rig.place(pl.pos.x, pl.pos.y, pl.pos.z, pl.yaw); this.w.scene.add(rig.mesh); rig.setLod(false);
+    rig.pose(0.016, { speed: 0, fwd: 1, crouch: 0, prone: 0, aim: 0, pitch: 0, gun: 'ak', reload: 0, lean: 0, flinch: 1, noGun: true });
+    const rag = new Ragdoll(rig, this.w.phys, V(0, 0, 0), { tone: 0.3 }); const dir = by && 'pos' in by ? pl.pos.clone().sub((by as Target).pos).setY(0.2).normalize() : V(-Math.sin(pl.yaw), 0.2, -Math.cos(pl.yaw));
+    rag.impulse(pl.pos.clone().add(V(0, 1.2, 0)), dir, 120, 0.7); rag.origin.copy(pl.pos); this.rags.push({ rig, rag, f: 0, gun: 'ak', looted: true }); this.w.fx.bloodPool(pl.pos, 1.6);
+  }
+  /** In drone mode the operator's body is shown at their position, idling. */
+  private ghost?: Rig;
+  private ghostBody(dt: number) {
+    if (!this.piloting || this.dead || !this.player.alive) { if (this.ghost) this.ghost.mesh.visible = false; return; }
+    if (!this.ghost) { this.ghost = new Rig(0); this.w.scene.add(this.ghost.mesh); this.ghost.gun.visible = false; }
+    const G = this.ghost, pl = this.player; G.mesh.visible = true; G.place(pl.pos.x, pl.pos.y, pl.pos.z, pl.yaw); G.setLod(false);
+    G.pose(dt, { speed: 0, fwd: 1, crouch: 0, prone: 0, aim: 0, pitch: 0, gun: 'ak', reload: 0, lean: 0, flinch: 0, noGun: true });
+  }
   missionComplete() { this.victory = true; const t = Math.round((performance.now() - this.stats.start) / 1000); const save = JSON.parse(localStorage.getItem('zarechensk.progress') ?? '{}') as { unlocked?: number; best?: Record<string, number> }; const i = MISSIONS.findIndex(m => m.id === this.mission?.def.id); save.unlocked = Math.max(save.unlocked ?? 0, Math.min(MISSIONS.length - 1, i + 1)); save.best ??= {}; save.best[this.mission!.def.id] = Math.max(save.best[this.mission!.def.id] ?? 0, this.stats.score); localStorage.setItem('zarechensk.progress', JSON.stringify(save)); this.msg(`OPERATION COMPLETE · ${t}s · ${this.stats.kills} KILLS`, 'good', 8); setTimeout(() => this.onEnd?.(true), 1500); }
   backblast(p: THREE.Vector3, d: THREE.Vector3) { for (let i = 0; i < 22; i++) this.w.fx.spawn(i % 2, p.x, p.y, p.z, d.x * rand(2, 9) + gauss(), d.y * rand(2, 9) + gauss(), d.z * rand(2, 9) + gauss(), rand(0.5, 1.4), 0.3, 2, 0.5, 0.46, 0.4, 0.35, 1, 2, 0, 0.8); this.audio.play('exp2', { pos: p, gain: 0.35, rate: 1.4 }); }
   throwAt(s: Soldier, at: THREE.Vector3) { const p = s.eye(V()), d = at.clone().sub(p), L = Math.hypot(d.x, d.z); const T = clamp(L / 14, 0.8, 2); const v = V(d.x / T, d.y / T + 4.9 * T, d.z / T); this.projs.add('frag', p, v, s.f, s, 2.6); this.audio.play('click', { pos: p, gain: 0.4 }); }
@@ -210,7 +239,7 @@ export class Game {
   sandbox(cmd: string) {
     const p = this.player.pos, f = V(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw)), at = p.clone().addScaledVector(f, 22); const flat = V(at.x, 0, at.z);
     if (cmd === 'allies' || cmd === 'enemies') { const team = cmd === 'allies' ? 0 : 1; for (let i = 0; i < 5; i++) { const s = this.addSoldier(flat.clone().add(V(gauss() * 3, 0, gauss() * 3)), team, i === 0 ? 'mg' : 'rifle'); s.order = team === 0 ? { kind: 'follow', who: this.player, r: 8 } : { kind: 'attack', p: p.clone(), r: 12 }; } }
-    else if (['tank', 'bmp', 'uaz', 'truck'].includes(cmd)) { const v = this.addVehicle(cmd as VehKind, flat, this.player.yaw, 1); v.order = { p: p.clone(), r: 14 }; }
+    else if (['tank', 'bmp', 'uaz', 'truck', 'humvee'].includes(cmd)) { const v = this.addVehicle(cmd as VehKind, flat, this.player.yaw, 1); v.order = { p: p.clone(), r: 14 }; }
     else if (cmd === 'friendlytank') { const v = this.addVehicle('tank', flat, this.player.yaw, 0); v.driver = null; }
     else if (cmd === 'barn' || cmd === 'house' || cmd === 'tower') { this.addStruct(cmd as StructKind, flat.x, flat.z, this.player.yaw); this.msg('Destructible structure deployed', 'info'); }
     else if (cmd === 'arty') { for (let i = 0; i < 10; i++) this.artyQueue.push({ p: at.clone().add(V(gauss() * 18, 0, gauss() * 18)), t: 2.5 + i * 0.5, f: 1 }); this.msg('Fire mission on your position. Take cover.', 'warn'); }
@@ -240,7 +269,7 @@ export class Game {
     if (I.hit('KeyG') && this.piloting) this.markAtReticle(); if (I.hit('KeyX')) { if (this.piloting && (this.piloting.type === 'fpv' || this.piloting.type === 'fiber')) this.detonate(); else if (this.piloting) this.callArty(); }
     if (I.hit('KeyB')) this.orderSquad('attack'); if (I.hit('KeyC') && !this.piloting && this.mission?.def.arty && I.down('ShiftLeft')) this.callArty(); if (I.hit('F6') && this.cfg.mode === 'sandbox') this.onPause?.('sandbox');
     if (I.hit('Escape')) this.pause(); if (I.hit('KeyM') || I.hit('Tab')) this.onPause?.('map'); if (I.hit('KeyU')) this.onPause?.('hangar');
-    if (this.piloting) this.pilotInput(dt); this.player.update(dt);
+    if (this.piloting) this.pilotInput(dt); this.ghostBody(dt); this.player.update(dt);
     this.regrid(); const near = this.nearBuf; near.length = 0; for (const s of this.soldiers) if (s.alive) near.push(s); near.sort((a, b) => a.pos.distanceToSquared(this.player.pos) - b.pos.distanceToSquared(this.player.pos)); let n = 0; for (const s of near) { const d2 = s.pos.distanceToSquared(this.player.pos); if (!s.alive) continue; const dd = Math.sqrt(d2); if (dd > 950) continue; const every = dd < 300 ? 1 : dd < 500 ? 2 : 5; if ((this.tick + s.id) % every) continue; s.update(dt * every); if (++n > 64) break; }
     for (let i = 0; i < this.vehicles.length; i++) { const v = this.vehicles[i], d2 = v.pos.distanceToSquared(this.player.pos); if (v.driver === 'player' || d2 < 700 * 700) v.update(dt); else if (d2 < 1700 * 1700 && ((this.tick + i) & 3) === 0) v.update(dt * 4); } for (const d of [...this.drones]) if (!d.gone) d.update(dt); this.drones = this.drones.filter(d => !d.gone);
     this.bul.update(dt); this.projs.update(dt);
@@ -308,6 +337,8 @@ export class Game {
     const tri = (x: number, y: number, col: string, s = 3) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x - s, y + s); ctx.lineTo(x + s, y + s); ctx.fill(); }; for (const s of this.soldiers) if (s.alive && (s.f === 0 || s.marked > 0 || full)) { const [x, y] = xy(s.pos.x, s.pos.z); tri(x, y, s.f ? '#e46a5a' : '#8fd3e8', full ? 3 : 4); }
     for (const v of this.vehicles) if (v.alive && (full || v.marked > 0 || v.f === 0)) { const [x, y] = xy(v.pos.x, v.pos.z); ctx.fillStyle = v.f ? '#e46a5a' : '#8fd3e8'; ctx.fillRect(x - 3, y - 3, 6, 6); }
     for (const m of this.marks) { const [x, y] = xy(m.p.x, m.p.z); ctx.strokeStyle = '#f2cf6a'; ctx.lineWidth = 1.5; ctx.strokeRect(x - 5, y - 5, 10, 10); }
+    for (const c of this.cmdMarks) { const [x, y] = xy(c.x, c.z); ctx.strokeStyle = c.kind === 'attack' ? '#e0584a' : '#7fd1ff'; ctx.lineWidth = 2; ctx.beginPath(); if (c.kind === 'attack') { ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); } else ctx.arc(x, y, 8, 0, 7); ctx.stroke(); }
+    if (this.selMate?.alive) { const [x, y] = xy(this.selMate.pos.x, this.selMate.pos.z); ctx.strokeStyle = '#ffe36a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.stroke(); }
     const ph = this.mission?.phase; if (ph?.at) { const [x, y] = xy(ph.at[0], ph.at[1]); ctx.strokeStyle = '#d9ed93'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.stroke(); }
     const [px, py] = xy(p.x, p.z); ctx.save(); ctx.translate(px, py); ctx.rotate(-this.player.yaw); tri(0, 0, '#ffffff', full ? 6 : 7); ctx.restore();
     if (!full) { const grd = ctx.createRadialGradient(W / 2, H / 2, W * 0.35, W / 2, H / 2, W * 0.52); grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,.85)'); ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H); }

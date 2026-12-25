@@ -34,7 +34,7 @@ const axisOf = (a: number, b: number) => RP[b].clone().sub(RP[a]).normalize().ap
 const AX: Record<number, THREE.Vector3> = {}; for (const c of [LU, RU, LL, RL]) { AX[c[0]] = axisOf(c[0], c[1]); AX[c[1]] = axisOf(c[1], c[2]); }
 const LEN = (a: number, b: number) => RP[a].distanceTo(RP[b]);
 
-export interface PoseIn { speed: number; fwd: number; crouch: number; prone: number; aim: number; pitch: number; gun: string; reload: number; lean: number; flinch: number; tablet?: boolean }
+export interface PoseIn { speed: number; fwd: number; crouch: number; prone: number; aim: number; pitch: number; gun: string; reload: number; lean: number; flinch: number; tablet?: boolean; noGun?: boolean }
 export const JOINTS = ['Hips', 'Spine2', 'Head', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot'] as const; const JI = JOINTS.map(n => B[n]);
 
 export class Rig {
@@ -69,7 +69,7 @@ export class Rig {
     const G = GUNS[o.gun] ?? GUNS.ak; const e = V0.set(0, 0, 0); const sh = this.P[B.RightArm], a = o.aim; const pi = o.pitch * (p > 0.5 ? 0.6 : 1);
     if (o.tablet) { this.gun.visible = false; const h = f3.copy(this.P[B.Spine2]).add(v1.set(0, -0.12, -0.32)); this.ik(LU, f4.copy(h).add(v2.set(-0.12, 0, 0)), v5b.set(-0.5, -1, 0.3)); this.ik(RU, f4.copy(h).add(v2.set(0.12, 0, 0)), v5b.set(0.5, -1, 0.3)); }
     else {
-      this.gun.visible = true; const lowP = lerp(-0.62, -0.95, run * mv) * (1 - p), lowY = lerp(0.42, 0.75, run * mv) * (1 - p); const rl = Math.sin(clamp(o.reload, 0, 1) * Math.PI); e.set(lerp(lowP, pi, a) + rl * 0.35 + Math.sin(this.idle * 0.9) * 0.012 * (1 - run), lerp(lowY, 0, a) + rl * 0.25 + Math.sin(this.idle * 1.3 + 1) * 0.008, rl * -0.35); gq.setFromEuler(E0.set(e.x, e.y, e.z, 'YXZ'));
+      this.gun.visible = !o.noGun; const lowP = lerp(-0.62, -0.95, run * mv) * (1 - p), lowY = lerp(0.42, 0.75, run * mv) * (1 - p); const rl = Math.sin(clamp(o.reload, 0, 1) * Math.PI); e.set(lerp(lowP, pi, a) + rl * 0.35 + Math.sin(this.idle * 0.9) * 0.012 * (1 - run), lerp(lowY, 0, a) + rl * 0.25 + Math.sin(this.idle * 1.3 + 1) * 0.008, rl * -0.35); gq.setFromEuler(E0.set(e.x, e.y, e.z, 'YXZ'));
       const butt = f3.copy(sh).add(v1.set(lerp(-0.02, -0.045, a), lerp(-0.13, 0.055, a) - (p > 0.5 ? 0.02 : 0), -0.04)); if (o.gun === 'rpg') butt.set(sh.x + 0.02, sh.y + 0.13, sh.z + 0.35); if (a < 0.99 && p < 0.5) butt.add(v2.set(-0.02, -0.06, -0.05).multiplyScalar(1 - a));
       this.gunPos.copy(v1.set(0, 0, -G.butt)).applyQuaternion(gq).add(butt); this.gunQ.copy(gq); const h1 = f4.copy(G.grip).applyQuaternion(gq).add(this.gunPos), h2 = f5.copy(G.fore).applyQuaternion(gq).add(this.gunPos); if (o.reload > 0) h2.lerp(v1.copy(this.P[B.Spine1]).add(v2.set(-0.12, 0.05, -0.2)), rl);
       const wr = v2.set(0, -0.015, 0.075).applyQuaternion(gq); h1.add(wr); h2.add(v2.set(-0.035, -0.05, 0.055).applyQuaternion(gq)); this.ik(RU, h1, v5b.set(0.75, -0.75, 0.15)); this.ik(LU, h2, v5b.set(-0.35, -1, 0.1));
@@ -104,17 +104,19 @@ const HB = basis(RR[10].clone().sub(RR[9]), RR[1].clone().sub(RR[0]), new THREE.
 
 /** Verlet particle ragdoll with rigid torso bracing, joint limits and world contacts; drives the same skin. */
 export class Ragdoll {
-  p: THREE.Vector3[] = []; o: THREE.Vector3[] = []; still = 0; asleep = false; age = 0; private acc = 0; onHit?: (p: THREE.Vector3, v: number) => void; private hitCd = 0; origin = V();
+  p: THREE.Vector3[] = []; o: THREE.Vector3[] = []; still = 0; asleep = false; age = 0; private acc = 0; onHit?: (p: THREE.Vector3, v: number) => void; private hitCd = 0; origin = V(); /** muscle tone: pulls the body back toward its bind shape (0 = limp) */ tone = 0; private base = 0; private decay = 0; hold = 0;
   gp: THREE.Vector3; gv: THREE.Vector3; gq = new THREE.Quaternion(); gw = V(rand(-5, 5), rand(-5, 5), rand(-5, 5)); gRest = false;
-  constructor(private rig: Rig, private phys: Phys, vel: THREE.Vector3) {
+  constructor(private rig: Rig, private phys: Phys, vel: THREE.Vector3, opts: { tone?: number; hold?: number } = {}) {
+    this.base = opts.tone ?? 0.45; this.decay = this.base / 1.1; this.hold = opts.hold ?? 0; this.tone = this.hold > 0 ? 1 : this.base;
     const h = 1 / 60; for (let i = 0; i < RN; i++) { const p = rig.joint(i, V()); const j = V(rand(-1, 1), rand(-0.4, 0.4), rand(-1, 1)).multiplyScalar(0.35); this.p.push(p); this.o.push(p.clone().addScaledVector(vel, -h).addScaledVector(j, -h)); } this.gp = rig.gunPos.clone().applyMatrix4(rig.mesh.matrix); this.gq.copy(rig.mesh.quaternion).multiply(rig.gunQ); this.gv = vel.clone().add(V(rand(-1, 1), rand(0.5, 2), rand(-1, 1))); rig.rag = this; rig.mesh.quaternion.identity(); this.map();
   }
   impulse(at: THREE.Vector3, dir: THREE.Vector3, j: number, r = 0.4) { this.asleep = false; this.still = 0; for (let i = 0; i < RN; i++) { const d = this.p[i].distanceTo(at); const k = Math.max(0.06, 1 - d / r); this.o[i].addScaledVector(dir, -(j * k) / MASS[i] / 60); } }
   blast(c: THREE.Vector3, pow: number) { this.asleep = false; this.still = 0; for (let i = 0; i < RN; i++) { const d = t1.copy(this.p[i]).sub(c); const l = Math.max(0.8, d.length()); d.y += 0.55 * l; this.o[i].addScaledVector(d.normalize(), -Math.min(17, pow / (l * l)) / 60 * rand(0.75, 1.25)); } }
   update(dt: number) {
-    this.age += dt; if (this.asleep) return; this.hitCd -= dt; this.acc = Math.min(this.acc + dt, 0.05); const h = 1 / 60; let en = 0;
+    this.age += dt; if (this.hold > 0) { this.hold -= dt; this.tone = 1; if (this.hold <= 0) this.tone = this.base; this.asleep = false; } else { this.tone = Math.max(0, this.tone - this.decay * dt); if (this.tone > 0.01) this.asleep = false; } if (this.asleep) return; this.hitCd -= dt; this.acc = Math.min(this.acc + dt, 0.05); const h = 1 / 60; let en = 0;
     while (this.acc >= h) {
       this.acc -= h; const p = this.p, o = this.o; for (let i = 0; i < RN; i++) { const vx = (p[i].x - o[i].x) * 0.992, vy = (p[i].y - o[i].y) * 0.994, vz = (p[i].z - o[i].z) * 0.992; o[i].copy(p[i]); p[i].x += clamp(vx, -0.5, 0.5); p[i].y += clamp(vy - 9.81 * h * h, -0.5, 0.5); p[i].z += clamp(vz, -0.5, 0.5); en += vx * vx + vy * vy + vz * vz; }
+      if (this.tone > 0.002) this.shape(this.tone);
       for (let it = 0; it < 9; it++) {
         for (const [a, b, L] of CON) { const A = p[a], C = p[b]; const dx = C.x - A.x, dy = C.y - A.y, dz = C.z - A.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, wa = 1 / MASS[a], wb = 1 / MASS[b], k = (d - L) / d / (wa + wb); A.x += dx * k * wa; A.y += dy * k * wa; A.z += dz * k * wa; C.x -= dx * k * wb; C.y -= dy * k * wb; C.z -= dz * k * wb; }
         for (const [a, b, L] of MINC) { const A = p[a], C = p[b]; const dx = C.x - A.x, dy = C.y - A.y, dz = C.z - A.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6; if (d >= L) continue; const wa = 1 / MASS[a], wb = 1 / MASS[b], k = (d - L) / d / (wa + wb) * 0.6; A.x += dx * k * wa; A.y += dy * k * wa; A.z += dz * k * wa; C.x -= dx * k * wb; C.y -= dy * k * wb; C.z -= dz * k * wb; }
@@ -126,6 +128,8 @@ export class Ragdoll {
     }
     const n = RN; if (en / n < 0.000006) { this.still += dt; if (this.still > 0.7) this.asleep = true; } else this.still = Math.max(0, this.still - dt * 0.5); if (this.age > 14) this.asleep = true; this.map(); this.dropGun(dt);
   }
+  /** shape matching: every joint is nudged toward the bind shape expressed in the torso frame */
+  private shape(k: number) { const p = this.p, c = p[0]; const q = basis(v3.copy(p[10]).sub(p[9]), v4.copy(p[1]).sub(p[0]), new THREE.Quaternion()).multiply(HB); const a = Math.min(0.5, k * 0.07); for (let i = 1; i < RN; i++) { const t = v5.copy(RR[i]).sub(RR[0]).applyQuaternion(q).add(c); p[i].lerp(t, a); } }
   private contact(i: number) { const p = this.p[i], r = RAD[i], L = this.phys.land; const g = L.h(p.x, p.z) + r * 0.75; if (p.y < g) { const v = (this.o[i].y - p.y) * 60; if (v > 1.6 && this.hitCd < 0 && i < 3) { this.hitCd = 0.5; this.onHit?.(p, v); } L.normal(p.x, p.z, nrm, 0.3); const d = (g - p.y) * nrm.y; p.addScaledVector(nrm, d); this.fric(i, nrm, 0.62); } if (this.phys.sphere(p, r, nrm) > 0) this.fric(i, nrm, 0.5); }
   private fric(i: number, n: THREE.Vector3, k: number) { const v = t1.copy(this.p[i]).sub(this.o[i]); const vn = v.dot(n); v.addScaledVector(n, -vn); this.o[i].addScaledVector(v, k).addScaledVector(n, vn > 0 ? 0 : vn * 0.9); }
   private map() {

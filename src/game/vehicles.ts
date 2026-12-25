@@ -5,10 +5,10 @@ import { mats, vehicleModel, wheelGeo, type VehModel } from './models';
 import { WATER } from './land';
 import { clamp, damp, gauss, rand, V, wrapPi } from './util';
 
-export type VehKind = 'tank' | 'bmp' | 'uaz' | 'truck';
+export type VehKind = 'tank' | 'bmp' | 'uaz' | 'truck' | 'humvee';
 export const VEH: Record<VehKind, { name: string; max: number; acc: number; turn: number; armor: number; mass: number }> = {
   tank: { name: 'T-72B3', max: 13, acc: 3.0, turn: 0.75, armor: 1, mass: 45 }, bmp: { name: 'BMP-2', max: 15, acc: 4, turn: 0.95, armor: 0.55, mass: 14 },
-  uaz: { name: 'UAZ-469', max: 25, acc: 5.5, turn: 0.95, armor: 0, mass: 2.4 }, truck: { name: 'Ural-4320', max: 19, acc: 3.2, turn: 0.6, armor: 0.05, mass: 9 },
+  uaz: { name: 'UAZ-469', max: 25, acc: 5.5, turn: 0.95, armor: 0, mass: 2.4 }, humvee: { name: 'HMMWV M998', max: 27, acc: 5.2, turn: 0.9, armor: 0.1, mass: 3.2 }, truck: { name: 'Ural-4320', max: 19, acc: 3.2, turn: 0.6, armor: 0.05, mass: 9 },
 };
 const A = V(), C = V(), N = V(), Y = V(0, 1, 0), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), M = new THREE.Matrix4(), INV = new THREE.Matrix4();
 
