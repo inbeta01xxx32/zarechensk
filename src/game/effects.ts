@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { U } from './fx';
 import type { Surf } from './phys';
-import { fbm, noise, rand, rng } from './util';
+import type { Land } from './land';
+import { clamp, fbm, noise, rand, rng } from './util';
 
 const MAXP = 5000, BS = 200, NB = MAXP / BS, ST = 20;
 /** Kinds in the 4x2 atlas */
@@ -25,7 +26,7 @@ export class Effects {
   private decals: THREE.InstancedMesh; private dN = 0; private tr: THREE.InstancedBufferGeometry; private trA: THREE.InstancedBufferAttribute; private trB: THREE.InstancedBufferAttribute; density = 1; quality = 1; wx: THREE.Mesh; private wxU: Record<string, { value: number }>;
   private shells: { im: THREE.InstancedMesh; p: THREE.Vector3[]; v: THREE.Vector3[]; r: THREE.Vector3[]; t: Float32Array; i: number };
   wind = new THREE.Vector3(1.6, 0, 0.7); onShell?: (p: THREE.Vector3) => void;
-  constructor() {
+  constructor(private land?: Land) {
     const base = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = base.index; g.setAttribute('position', base.attributes.position); g.setAttribute('uv', base.attributes.uv);
     this.pg = g; this.A = new Float32Array(MAXP * ST); this.ib = new THREE.InstancedInterleavedBuffer(this.A, ST); this.ib.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < 5; i++) g.setAttribute('a' + i, new THREE.InterleavedBufferAttribute(this.ib, 4, i * 4)); for (let i = 0; i < MAXP; i++) this.A[i * ST + 3] = -1e4; g.instanceCount = 0;
     this.mat = new THREE.ShaderMaterial({
@@ -82,7 +83,12 @@ export class Effects {
   }
   impact(s: Surf, p: { x: number; y: number; z: number }, n: { x: number; y: number; z: number }, pow = 1, big = 1) {
     const q = this.quality; const v = (k: number, j: number): [number, number, number] => [n.x * k + rand(-j, j), n.y * k + rand(-j, j) + 0.3 * k, n.z * k + rand(-j, j)];
-    if (s === 'flesh') { for (let i = 0; i < 4; i++) this.spawn(K.Dirt, p.x, p.y, p.z, ...v(1.2, 0.9), rand(0.25, 0.5), 0.05, 0.32, 0.22, 0.016, 0.012, 0.6, 3, 3); return; }
+    if (s === 'flesh') {
+      // entry wound: a couple of dark droplets and a whisker of mist — nothing that hangs in the air
+      for (let i = 0; i < Math.round(3 * q); i++) this.spawn(K.Chunk, p.x, p.y, p.z, ...v(rand(0.9, 2.8), 0.8), rand(0.1, 0.24), 0.005, 0.012, 0.3, 0.014, 0.012, 0.9, 9.81, 0.9);
+      if (Math.random() < 0.5) this.spawn(K.Smoke2, p.x, p.y, p.z, n.x * 0.45 + rand(-0.2, 0.2), n.y * 0.45 + rand(0, 0.3), n.z * 0.45 + rand(-0.2, 0.2), rand(0.12, 0.2), 0.02, 0.06, 0.26, 0.012, 0.01, 0.16, -0.4, 4);
+      return;
+    }
     if (s === 'water') { for (let i = 0; i < 5; i++) this.spawn(K.Dirt, p.x, p.y, p.z, rand(-0.6, 0.6), rand(2, 5) * pow, rand(-0.6, 0.6), 0.7, 0.1, 0.6 * big, 0.7, 0.74, 0.76, 0.5, 9, 0.8); return; }
     const snow = U.uSnow.value > 0.5 && s === 'dirt'; const c: Record<string, number[]> = { dirt: snow ? [0.85, 0.88, 0.92] : [0.34, 0.27, 0.19], concrete: [0.72, 0.7, 0.66], brick: [0.6, 0.4, 0.32], wood: [0.52, 0.42, 0.3], metal: [0.4, 0.38, 0.36], glass: [0.8, 0.85, 0.85] }; const [r, g, b] = c[s] ?? c.dirt;
     const N = Math.round((s === 'dirt' ? 6 : 4) * q); for (let i = 0; i < N; i++) this.spawn(i % 2 ? K.Smoke2 : K.Dirt, p.x, p.y, p.z, ...v(rand(0.8, 3.4) * pow, 0.6), rand(0.45, 1.3), 0.07 * big, rand(0.45, 1.05) * big, r, g, b, s === 'dirt' ? 0.55 : 0.42, i % 2 ? -0.1 : 3.5, 3, 0, 0.5);
@@ -92,21 +98,71 @@ export class Effects {
   private DM = new THREE.Matrix4(); private DQ = new THREE.Quaternion(); private DZ = new THREE.Vector3(0, 0, 1);
   hole(p: { x: number; y: number; z: number }, n: THREE.Vector3, size: number) { const i = this.dN % 260; this.dN++; this.DM.compose(new THREE.Vector3(p.x + n.x * 0.006, p.y + n.y * 0.006, p.z + n.z * 0.006), this.DQ.setFromUnitVectors(this.DZ, n), new THREE.Vector3(size, size, 1)); this.decals.setMatrixAt(i, this.DM); this.decals.count = Math.min(260, this.dN); this.decals.instanceMatrix.needsUpdate = true; }
 
-  /** Arterial spray: droplets fly away from the shooter, a fine red mist hangs behind them. */
+  /** Arterial spray: droplets arc with the bullet and die where they meet the ground, plus a thin mist. */
   blood(p: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, size = 1) {
-    const q = this.quality, n = Math.max(1, Math.round(5 * q)); const L = Math.hypot(dir.x, dir.y, dir.z) || 1; const dx = dir.x / L, dy = dir.y / L, dz = dir.z / L;
-    for (let i = 0; i < n; i++) this.spawn(K.Chunk, p.x, p.y, p.z, dx * rand(1.5, 4.2) + rand(-0.9, 0.9), dy * rand(1, 3) + rand(0.2, 1.6), dz * rand(1.5, 4.2) + rand(-0.9, 0.9), rand(0.35, 0.8), 0.012 * size, 0.026 * size, 0.42, 0.015, 0.015, 0.95, 9.8, 0.25);
-    for (let i = 0; i < Math.round(3 * q); i++) this.spawn(K.Smoke2, p.x, p.y, p.z, dx * rand(0.6, 1.4), rand(0, 0.5), dz * rand(0.6, 1.4), rand(0.3, 0.6), 0.08 * size, 0.28 * size, 0.36, 0.02, 0.02, 0.3, -0.05, 2.5, 0, 0.4);
+    const q = this.quality, n = Math.max(3, Math.round(9 * q * Math.min(1.9, size)));
+    const L = Math.hypot(dir.x, dir.y, dir.z) || 1, dx = dir.x / L, dy = dir.y / L, dz = dir.z / L;
+    const g0 = this.land ? this.land.h(p.x, p.z) : p.y - 1.6; let lx = 0, lz = 0;
+    for (let i = 0; i < n; i++) {
+      const sp = rand(2.0, 5.2) * (0.75 + size * 0.3), vx = dx * sp + rand(-1.2, 1.2), vy = dy * sp * 0.45 + rand(0.3, 1.6), vz = dz * sp + rand(-1.2, 1.2);
+      // the vertex shader integrates the parabola, so cut the life exactly where the drop lands
+      const t = Math.min(0.45, (vy + Math.sqrt(vy * vy + 19.62 * Math.max(0, p.y - g0))) / 9.81);
+      lx += p.x + vx * t; lz += p.z + vz * t;
+      const fat = i < 2; this.spawn(K.Chunk, p.x, p.y, p.z, vx, vy, vz, Math.max(0.05, t), (fat ? 0.03 : 0.015) * size, (fat ? 0.05 : 0.031) * size, 0.36, 0.016, 0.013, 0.96, 9.81, 0.6);
+    }
+    for (let i = 0, m = Math.round(3 * q); i < m; i++) this.spawn(K.Smoke2, p.x, p.y, p.z, dx * rand(0.5, 1.5) + rand(-0.3, 0.3), rand(-0.1, 0.6), dz * rand(0.5, 1.5) + rand(-0.3, 0.3), rand(0.18, 0.36), 0.045 * size, 0.16 * size, 0.3, 0.014, 0.012, 0.34, -0.35, 3.6);
+    this.stain(lx / n, lz / n, 0.16 + 0.16 * size);
   }
-  private pools?: THREE.InstancedMesh; private poolN = 0; private poolM = new THREE.Matrix4(); private poolQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+  // ── blood decals: a small fan of quads sampled off the terrain, so a stain follows a crater or a bank
+  // instead of hovering over it on a fixed horizontal plane.
+  private poolGeo?: THREE.BufferGeometry; private poolA?: Float32Array; private poolN = 0; private poolTotal = 0; private static RIM = 14;
+  private initPools() {
+    if (this.poolGeo) return; const RIM = Effects.RIM, V = RIM + 1, max = 160, a = this.poolA = new Float32Array(max * V * 3), uv = new Float32Array(max * V * 2), idx = new Uint16Array(max * RIM * 3);
+    for (let k = 0; k < max; k++) {
+      const o = k * V; uv[o * 2] = uv[o * 2 + 1] = 0.5; for (let i = 0; i < RIM; i++) { const m = (o + 1 + i) * 2, ang = i / RIM * 6.2832; uv[m] = 0.5 + Math.cos(ang) * 0.5; uv[m + 1] = 0.5 + Math.sin(ang) * 0.5; }
+      for (let i = 0; i < RIM; i++) { const t = (k * RIM + i) * 3; idx[t] = o; idx[t + 1] = o + 1 + (i + 1) % RIM; idx[t + 2] = o + 1 + i; }
+    }
+    const g = this.poolGeo = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(max * V * 3).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.setDrawRange(0, 0);
+    const S = 64, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d')!, im = x.createImageData(S, S);
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      const u = (i + .5) / S * 2 - 1, v2 = (j + .5) / S * 2 - 1, d = Math.hypot(u, v2), nz = fbm(u * 2.7 + 6, v2 * 2.7 + 2, 4), blot = fbm(u * 7 + 21, v2 * 7 + 5, 3);
+      let al = clamp((1 - d / (0.60 + 0.46 * nz)) * 1.75, 0, 1); al = al * al * (3 - 2 * al) * (0.58 + 0.42 * blot); const k = (j * S + i) * 4;
+      im.data[k] = 74 + blot * 40; im.data[k + 1] = 6 + blot * 8; im.data[k + 2] = 5 + blot * 7; im.data[k + 3] = al * 236;
+    }
+    x.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.38, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+    mesh.frustumCulled = false; mesh.renderOrder = 6; this.group.add(mesh);
+  }
   /** Dark pool on the ground under a body or a wound. */
   bloodPool(p: { x: number; y: number; z: number }, size = 1) {
-    if (!this.pools) {
-      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!; const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(70,4,4,.95)'); gr.addColorStop(0.55, 'rgba(90,6,6,.8)'); gr.addColorStop(1, 'rgba(90,6,6,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-      const tex = new THREE.CanvasTexture(c); this.pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 240); this.pools.frustumCulled = false; this.pools.count = 0; this.group.add(this.pools);
-    }
-    const i = this.poolN % 240; this.poolN++; const sc = (0.45 + Math.random() * 0.5) * size; this.poolM.compose(new THREE.Vector3(p.x, p.y + 0.02, p.z), this.poolQ, new THREE.Vector3(sc, sc, 1)); this.pools.setMatrixAt(i, this.poolM); this.pools.count = Math.min(240, this.poolN); this.pools.instanceMatrix.needsUpdate = true;
+    const s = clamp(size, 0.2, 2);
+    this.blob(p.x, p.z, (0.52 + Math.random() * 0.34) * s);
+    this.blob(p.x + rand(-0.12, 0.12) * s, p.z + rand(-0.12, 0.12) * s, (0.3 + Math.random() * 0.22) * s);
+    for (let i = 0, n = 2 + (Math.random() < 0.7 ? 1 : 0); i < n; i++) { const a = rand(6.283), d = (0.5 + Math.random() * 1.0) * s; this.blob(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, (0.07 + Math.random() * 0.17) * s); }
   }
+  /** Highest ground inside a footprint — the render mesh is a triangulated sample of land.h, so the raw
+   *  field can sit a few centimetres *under* a concave patch of triangles and swallow a flat decal. */
+  private groundY(x: number, z: number, r: number) {
+    const land = this.land; if (!land) return 0;
+    let y = land.h(x, z); const d = r * 0.62;
+    for (let i = 0; i < 4; i++) { const a = i * 1.5708; const q = land.h(x + Math.cos(a) * d, z + Math.sin(a) * d); if (q > y) y = q; }
+    return y;
+  }
+  /** A single splat, laid onto the terrain height field vertex by vertex. */
+  private blob(x: number, z: number, r: number) {
+    this.initPools(); const RIM = Effects.RIM, V = RIM + 1, a = this.poolA!, k = this.poolN % 160, o = k * V;
+    this.poolN++; this.poolTotal++;
+    const gy = this.groundY(x, z, r) + 0.016, rot = Math.random() * 6.283; a[o * 3] = x; a[o * 3 + 1] = gy; a[o * 3 + 2] = z;
+    for (let i = 0; i < RIM; i++) {
+      const ang = rot + i / RIM * 6.2832, rr = r * (0.55 + Math.random() * 0.6), px = x + Math.cos(ang) * rr, pz = z + Math.sin(ang) * rr, q = (o + 1 + i) * 3;
+      a[q] = px; a[q + 1] = this.groundY(px, pz, rr * 0.7) + 0.016; a[q + 2] = pz;
+    }
+    this.poolGeo!.attributes.position.needsUpdate = true; this.poolGeo!.setDrawRange(0, Math.min(this.poolTotal, 160) * RIM * 3);
+  }
+  /** Only the pools that fall near a visible patch of ground need to exist at all. */
+  private stain(x: number, z: number, size: number) { if (!isFinite(x) || !isFinite(z) || Math.random() > 0.55) return; this.blob(x, z, size); }
+  /** Wipe every transient decal (blood, bullet holes) when a new match starts. */
+  resetDecals() { this.poolGeo?.setDrawRange(0, 0); this.poolN = this.poolTotal = 0; this.dN = 0; this.decals.count = 0; }
 
   /** size ≈ kilograms of filler; frag grenade 0.5, FPV 2, 152 mm 7 */
   blast(p: THREE.Vector3, size: number, ground: boolean) {

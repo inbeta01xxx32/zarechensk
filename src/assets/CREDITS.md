@@ -94,5 +94,5 @@ Terrain, buildings, ground vehicles, drones, camouflage, particle atlas, ballist
 
 ## Procedural additions (no external assets)
 
-- **HMMWV M998 (Humvee)** — chassis and tyre meshes from the Project Chrono HMMWV model (`data/vehicle/hmmwv/hmmwv_chassis.obj`, `hmmwv_tire_left.obj`), source https://github.com/projectchrono/chrono, licence BSD-3-Clause (Project Chrono contributors). Decimated to 24k faces (body) and 2.4k faces (tyre), converted from Chrono axes (X forward, Z up) to game axes (-Z forward, Y up, ground at y=0), tyre scaled to a 0.47 m radius. Stored as `src/assets/models/humvee_body.glb` and `humvee_wheel.glb`.
+- **HMMWV M998 (Humvee)** — the imported Project Chrono scan (`hmmwv_chassis.obj` / `hmmwv_tire_left.obj`, https://github.com/projectchrono/chrono, BSD-3-Clause) was trialled as the player-drivable Humvee and then dropped: its 4 mm triangle soup (24k faces, 3 m slivers, no normals/UVs) rendered as a black inside-out web in game, so the vehicle is now built from the same primitives as the UAZ/Ural. The Chrono attribution is kept here for that earlier trial; no Chrono geometry ships in the build.
 - **Blood spray, floor pools, ragdoll shape-matching and the 10× SVD scope overlay** — procedural (`src/game/effects.ts`, `src/game/rig.ts`, `src/ui/Hud.tsx`).
