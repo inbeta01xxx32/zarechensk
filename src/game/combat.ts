@@ -17,7 +17,7 @@ export const GUN: Record<GunId, GunDef> = {
   ak74: { id: 'ak74', name: 'AK-74M', cal: '5.45×39', rpm: 650, v0: 900, k: 0.00095, dmg: 36, mag: 30, spare: 7, reload: 2.5, auto: true, spread: 0.72, kick: 0.78, kickX: 0.34, snd: 'ak', zoom: 1.35, tracer: 5, weight: 0.95, scope: false },
   pkm: { id: 'pkm', name: 'PKM', cal: '7.62×54R', rpm: 660, v0: 825, k: 0.00074, dmg: 58, mag: 100, spare: 3, reload: 6.2, auto: true, spread: 1.3, kick: 0.85, kickX: 0.6, snd: 'mg', zoom: 1.3, tracer: 4, weight: 1.9, scope: false },
   svd: { id: 'svd', name: 'SVD Dragunov', cal: '7.62×54R 7N1', rpm: 170, v0: 830, k: 0.00068, dmg: 92, mag: 10, spare: 5, reload: 3.0, auto: false, spread: 0.3, kick: 2.5, kickX: 0.5, snd: 'svd', zoom: 4.6, tracer: 0, weight: 1.35, scope: true },
-  mosin: { id: 'mosin', name: 'Mosin M91/30', cal: '7.62×54R', rpm: 42, v0: 865, k: 0.00067, dmg: 118, mag: 5, spare: 20, reload: 4.4, auto: false, spread: 0.24, kick: 3.4, kickX: 0.62, snd: 'svd', zoom: 2.1, tracer: 0, weight: 1.3, scope: false },
+  mosin: { id: 'mosin', name: 'Mosin M91/30', cal: '7.62×54R', rpm: 42, v0: 865, k: 0.00067, dmg: 118, mag: 5, spare: 20, reload: 4.4, auto: false, spread: 0.24, kick: 3.4, kickX: 0.62, snd: 'svd', zoom: 3.5, tracer: 0, weight: 1.3, scope: true },
   pm: { id: 'pm', name: 'PM Makarov', cal: '9×18 PM', rpm: 240, v0: 315, k: 0.0024, dmg: 26, mag: 8, spare: 24, reload: 2.1, auto: false, spread: 1.15, kick: 1.35, kickX: 0.5, snd: 'pistol', zoom: 1.25, tracer: 0, weight: 0.55, scope: false },
   rpg: { id: 'rpg', name: 'RPG-7V2', cal: 'PG-7VL HEAT', rpm: 30, v0: 118, k: 0, dmg: 0, mag: 1, spare: 5, reload: 3.6, auto: false, spread: 1.2, kick: 1.6, kickX: 0.6, snd: 'svd', zoom: 1.5, tracer: 0, weight: 1.6, scope: false },
 };

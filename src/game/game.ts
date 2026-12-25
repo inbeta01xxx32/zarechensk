@@ -37,7 +37,7 @@ class Input {
 }
 export interface Corpse { rig: Rig; rag: Ragdoll; f: 0 | 1; gun: string; looted: boolean }
 export interface Device extends Target { tag: string; dev: 'jammer' | 'radar'; group: THREE.Group; deadT: number }
-export interface Settings { sens: number; fov: number; volume: number; quality: Quality; bob: number; dynRes: boolean; res: number }
+export interface Settings { sens: number; fov: number; volume: number; quality: Quality; bob: number; dynRes: boolean; res: number; bright?: number }
 export interface GameConfig { mode: 'campaign' | 'sandbox'; mission?: string; checkpoint?: number; sky: 'overcast' | 'day' | 'dusk' | 'night' | 'mist'; weather: 'clear' | 'rain' | 'snow' | 'fog'; winter: boolean; infinite: boolean; bottomless: boolean; difficulty: number; allies: number; enemies: number; seed: number }
 
 export class Game {
@@ -53,7 +53,7 @@ export class Game {
     document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.running && !this.paused && !this.dead && !this.victory) this.pause(); });
     const kick = () => { if (!this.paused) this.audio.kick(); }; addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('touchstart', kick, { passive: true });
   }
-  settings(s: Settings) { this.sens = s.sens; this.fov = s.fov; this.bobK = s.bob; this.audio.setVolume(s.volume); this.w.setQuality(s.quality); this.w.dynRes = s.dynRes; this.w.setRes(s.res ?? 1); this.w.holdRes(5); }
+  settings(s: Settings) { this.sens = s.sens; this.fov = s.fov; this.bobK = s.bob; this.audio.setVolume(s.volume); this.w.setQuality(s.quality); this.w.dynRes = s.dynRes; this.w.setRes(s.res ?? 1); this.w.setExposure(s.bright ?? 1); this.w.holdRes(5); }
   async initAudio(progress: (f: number) => void) { await this.audio.init(progress); this.audio.bed('amb_wind', 0.25); this.audio.bed('amb_battle', 0.1); }
   lock() { try { const r = this.w.gl.domElement.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* touch devices have no pointer lock */ } this.audio.resume(); }
 
