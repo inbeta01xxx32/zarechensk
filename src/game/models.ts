@@ -56,7 +56,6 @@ export function initModels() {
   // ── RPG-7 with a separately animated, real PG-7V round
   { const body = part(models.rpg, 'body'), mag = part(models.rpg, 'mag'); const m = realMaterial(body.mat, 'rpg'); const loaded = flatten(models.rpg); GUNS.rpg = place('rpg', { geo: body.geo, mat: m, muzzle: V(0, 0, -0.51), grip: V(0.007, -0.124, 0.053), fore: V(-0.007, -0.094, 0.189), sight: V(-0.014, 0.097, -0.133), mag: { geo: mag.geo, mat: m, pos: V() }, eject: V(), butt: 0.78 }); GUNS_LO.rpg = loaded.geo; GUN_MATS_LO.rpg = m; }
   { const r = flatten(models.pg7v); rocketGeometry = r.geo; rocketMaterial = realMaterial(r.mat, 'rocket'); }
-  prepareAircraft();
 }
 let rocketGeometry: G, rocketMaterial: THREE.MeshStandardMaterial;
 export const rocket = (_: number): G => rocketGeometry;
@@ -65,26 +64,12 @@ export const mats = { get gun() { return gunMat; }, get veh() { return vehMat; }
 export function grenadeGeo(): G { return (cache.gren ??= merge([col(new THREE.SphereGeometry(0.029, 12, 9).scale(1, 1.25, 1), 0x3c4428), col(cyl(0.008, 0.008, 0.045, 8, 'y'), 0x8a8a80).translate(0, 0.05, 0), col(mv(bev(0.008, 0.07, 0.012, 0.002), 0.017, 0.028, 0), 0x77776c)])); }
 export function vogGeo(): G { return (cache.vog ??= merge([col(cyl(0.022, 0.022, 0.09, 12, 'y'), 0x47502f), col(cyl(0.02, 0.008, 0.03, 12, 'y'), 0xb8a14a).rotateX(Math.PI).translate(0, -0.06, 0), col(mv(bev(0.07, 0.035, 0.004, 0.001), 0, 0.07, 0), 0xcc5522), col(mv(bev(0.004, 0.035, 0.07, 0.001), 0, 0.07, 0), 0xcc5522)])); }
 
-// ───────────────────────────── full-size aircraft (−Z forward)
-export type AircraftKind = 'jet' | 'heli' | 'transport';
-const aircraftTemplates: Partial<Record<AircraftKind, THREE.Group>> = {};
-function prepareAircraft() {
-  for (const kind of ['jet', 'heli', 'transport'] as const) {
-    const root = models[kind].clone(true); const inner = new THREE.Group(); inner.add(root); if (kind !== 'jet') inner.rotation.y = Math.PI;
-    if (kind === 'heli') inner.position.x = 0.37;
-    if (kind === 'transport') { const hull = root.getObjectByName('Hull'), tail = root.getObjectByName('Tail_Rotor'); if (hull) hull.position.x += 1; if (tail) tail.position.x += 1; }
-    root.traverse(o => { const mesh = o as THREE.Mesh; if (!mesh.isMesh) return; mesh.castShadow = true; mesh.receiveShadow = true; if (mesh.geometry.attributes.color) { const g = mesh.geometry.clone(), c = g.attributes.color; const a = new Float32Array(c.count * 3); for (let i = 0; i < c.count; i++) { const ao = c.getX(i); a[i * 3] = a[i * 3 + 1] = a[i * 3 + 2] = ao; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); mesh.geometry = g; } const make = (m: THREE.Material) => { const out = m.clone() as THREE.MeshStandardMaterial; if (out.isMeshStandardMaterial && kind !== 'jet') { if (/Paint/.test(out.name)) out.color.multiplyScalar(1.65); else if (/Metal|Steel/.test(out.name)) out.color.multiplyScalar(1.35); } return fx(out, { key: 'aircraft', heat: 0.45, snow: 0.05, wet: 0.3 }); }; mesh.material = Array.isArray(mesh.material) ? mesh.material.map(make) : make(mesh.material); });
-    aircraftTemplates[kind] = inner;
-  }
-}
-export function aircraftModel(kind: AircraftKind) { if (!aircraftTemplates[kind]) throw new Error('Aircraft assets not initialised'); return aircraftTemplates[kind]!.clone(true); }
-export const aircraftReady = () => Object.keys(aircraftTemplates) as AircraftKind[];
 
 // ───────────────────────────── vehicles (−Z forward, origin on the ground)
 export interface VehModel { hull: G; turret?: G; gun?: G; wheels: { x: number; y: number; z: number; r: number; w: number }[]; turretPos: THREE.Vector3; gunPos: THREE.Vector3; muzzle: number; size: THREE.Vector3; tracked: boolean }
 const D1 = 0x8d9270, DK = 0x1c1d1b, RB = 0x101010, GL = 0x0a1012, TR = 0x24221f;
 const roadWheel = (r: number, w: number) => merge([col(cyl(r, r, w, 18, 'x'), RB), col(cyl(r * 0.74, r * 0.74, w + 0.02, 14, 'x'), D1, 0.8), col(cyl(r * 0.2, r * 0.2, w + 0.06, 8, 'x'), DK)]);
-export function vehicleModel(kind: 'tank' | 'bmp' | 'uaz' | 'truck'): VehModel {
+export function vehicleModel(kind: 'tank' | 'bmp' | 'uaz' | 'truck' | 'humvee'): VehModel {
   const c = cache as unknown as Record<string, VehModel>; if (c['v' + kind]) return c['v' + kind]; let m: VehModel;
   if (kind === 'tank') {
     const h: G[] = [col(prof([[-3.35, 0.95], [-2.1, 1.38], [3.1, 1.38], [3.35, 1.0], [3.05, 0.45], [-2.7, 0.45]], 2.2, 0.03), D1), col(bev(3.5, 0.16, 5.8, 0.03), D1).translate(0, 1.27, 0.25), col(mv(bev(2.9, 0.1, 1.3, 0.02), 0, 1.22, -2.72, -0.35), D1, 0.95)];
@@ -101,6 +86,17 @@ export function vehicleModel(kind: 'tank' | 'bmp' | 'uaz' | 'truck'): VehModel {
   } else if (kind === 'uaz') {
     const O = 0x6d7350; const h: G[] = [col(prof([[-1.95, 0.52], [-1.95, 1.02], [-0.85, 1.14], [-0.85, 1.06], [1.85, 1.06], [1.9, 0.5]], 1.55, 0.03), O), col(bev(1.62, 0.09, 3.9, 0.02), DK).translate(0, 0.47, 0), col(mv(bev(1.5, 0.62, 0.05, 0.01), 0, 1.4, -0.72, 0.22), GL), col(mv(bev(1.58, 0.05, 0.06, 0.01), 0, 1.72, -0.62), O), col(bev(1.5, 0.05, 2.2, 0.02), 0x525838).translate(0, 1.92, 0.7), col(mv(bev(0.12, 0.34, 1.2, 0.02), 0, 0.98, -1.35), O, 0.95), col(bev(1.66, 0.14, 0.12, 0.02), DK).translate(0, 0.52, -2.02), col(bev(1.0, 0.32, 0.04, 0.01), DK).translate(0, 0.8, -1.97)]; for (const s of [-1, 1]) { h.push(col(cyl(0.1, 0.1, 0.06, 12), 0xcfcab0).translate(s * 0.62, 0.86, -1.98), col(mv(bev(0.05, 0.9, 0.05, 0.008), s * 0.74, 1.5, -0.3, 0.1), O), col(mv(bev(0.05, 0.9, 0.05, 0.008), s * 0.74, 1.5, 0.55), O), col(mv(bev(0.05, 0.9, 0.05, 0.008), s * 0.74, 1.5, 1.72), O), col(bev(0.3, 0.09, 0.95, 0.03), O, 0.9).translate(s * 0.72, 0.92, -1.25), col(bev(0.3, 0.09, 0.95, 0.03), O, 0.9).translate(s * 0.72, 0.92, 1.2), col(bev(0.42, 0.12, 0.45, 0.03), 0x33362a).translate(s * 0.38, 0.92, 0.1), col(mv(bev(0.42, 0.5, 0.1, 0.03), s * 0.38, 1.2, 0.34, -0.15), 0x33362a)); } h.push(col(mv(new THREE.TorusGeometry(0.17, 0.014, 6, 18), -0.38, 1.2, -0.38, 0.5), DK), col(cyl(0.33, 0.33, 0.17, 16), RB).translate(0.25, 0.95, 2.02), col(bev(1.3, 0.1, 0.5, 0.03), 0x33362a).translate(0, 0.92, 1.1));
     m = { hull: boxUV(merge(h), 0.5), wheels: [[-1, -1.22], [1, -1.22], [-1, 1.18], [1, 1.18]].map(([s, z]) => ({ x: s * 0.72, y: 0.38, z, r: 0.38, w: 0.2 })), turretPos: new THREE.Vector3(), gunPos: new THREE.Vector3(), muzzle: 0, size: new THREE.Vector3(0.86, 0.95, 2.0), tracked: false };
+  } else if (kind === 'humvee') {
+    // M998-style HMMWV: squared hull, glazed cab, cargo bed, four wheels with flared fenders (procedural)
+    const O = 0x5d6146, CV = 0x4a4f32; const h: G[] = [
+      col(bev(2.1, 0.62, 4.3, 0.05), O).translate(0, 0.95, 0), col(bev(1.95, 0.5, 2.3, 0.05), O).translate(0, 1.6, 0.45),
+      col(mv(bev(1.75, 0.5, 0.05, 0.01), 0, 1.66, -0.7, 0.3), GL), col(bev(1.9, 0.12, 1.2, 0.03), O).translate(0, 1.36, -1.9),
+      col(bev(1.7, 0.45, 0.06, 0.01), DK).translate(0, 0.95, -2.2), col(bev(2.3, 0.22, 0.22, 0.03), DK).translate(0, 0.62, -2.4),
+      col(bev(2.3, 0.22, 0.22, 0.03), DK).translate(0, 0.62, 2.45), col(bev(1.95, 0.7, 1.9, 0.02), CV).translate(0, 1.4, 1.7),
+      col(bev(1.96, 0.09, 1.92, 0.01), 0x3b3f28).translate(0, 1.78, 1.7), col(cyl(0.24, 0.28, 0.2, 14, 'y'), DK).translate(0.1, 2.2, 0.2),
+    ];
+    for (const s of [-1, 1]) for (const z of [-1.7, 1.7]) h.push(col(bev(0.42, 0.12, 1.3, 0.04), O).translate(s * 1.1, 1.12, z), col(bev(0.05, 0.32, 1.7, 0.01), DK).translate(s * 1.07, 0.65, z));
+    m = { hull: boxUV(merge(h), 0.5), wheels: [[-1, -1.7], [1, -1.7], [-1, 1.7], [1, 1.7]].map(([s, z]) => ({ x: s * 1.02, y: 0.5, z, r: 0.5, w: 0.36 })), turretPos: new THREE.Vector3(), gunPos: new THREE.Vector3(), muzzle: 0, size: new THREE.Vector3(2.2, 1.95, 4.9), tracked: false };
   } else {
     const O = 0x6d7350; const h: G[] = [col(prof([[-3.5, 0.75], [-3.5, 1.55], [-2.35, 1.72], [-2.1, 2.5], [-0.75, 2.55], [-0.7, 0.75]], 2.2, 0.04), O), col(mv(bev(2.0, 0.62, 0.05, 0.01), 0, 2.1, -2.27, 0.32), GL), col(bev(2.4, 0.12, 4.4, 0.02), 0x3b3a2e).translate(0, 1.12, 1.6), col(bev(0.9, 0.2, 6.9, 0.02), DK).translate(0, 0.78, 0.2), col(bev(2.3, 0.2, 0.2, 0.03), DK).translate(0, 0.72, -3.6), col(bev(1.5, 0.6, 0.06, 0.01), DK).translate(0, 1.2, -3.53)]; for (const s of [-1, 1]) h.push(col(bev(0.05, 0.62, 4.4, 0.01), O, 0.9).translate(s * 1.18, 1.5, 1.6), col(mv(bev(0.02, 0.5, 0.7, 0.01), s * 1.115, 2.15, -1.5), GL), col(cyl(0.12, 0.12, 0.06, 12), 0xcfcab0).translate(s * 0.88, 1.2, -3.55), col(cyl(0.3, 0.3, 1.0, 12), O, 0.8).translate(s * 0.9, 0.85, -0.1)); const tarp = new THREE.CylinderGeometry(1.2, 1.2, 4.3, 14, 1, false, -Math.PI / 2, Math.PI); tarp.rotateX(-Math.PI / 2); tarp.scale(1, 0.85, 1); h.push(col(tarp, 0x4c5138).translate(0, 1.85, 1.6));
     m = { hull: boxUV(merge(h), 0.4), wheels: [[-1, -2.5], [1, -2.5], [-1, 1.2], [1, 1.2], [-1, 2.55], [1, 2.55]].map(([s, z]) => ({ x: s * 1.0, y: 0.58, z, r: 0.58, w: 0.32 })), turretPos: new THREE.Vector3(), gunPos: new THREE.Vector3(), muzzle: 0, size: new THREE.Vector3(1.2, 1.35, 3.7), tracked: false };

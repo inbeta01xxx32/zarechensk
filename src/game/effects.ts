@@ -92,6 +92,22 @@ export class Effects {
   private DM = new THREE.Matrix4(); private DQ = new THREE.Quaternion(); private DZ = new THREE.Vector3(0, 0, 1);
   hole(p: { x: number; y: number; z: number }, n: THREE.Vector3, size: number) { const i = this.dN % 260; this.dN++; this.DM.compose(new THREE.Vector3(p.x + n.x * 0.006, p.y + n.y * 0.006, p.z + n.z * 0.006), this.DQ.setFromUnitVectors(this.DZ, n), new THREE.Vector3(size, size, 1)); this.decals.setMatrixAt(i, this.DM); this.decals.count = Math.min(260, this.dN); this.decals.instanceMatrix.needsUpdate = true; }
 
+  /** Arterial spray: droplets fly away from the shooter, a fine red mist hangs behind them. */
+  blood(p: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, size = 1) {
+    const q = this.quality, n = Math.max(1, Math.round(5 * q)); const L = Math.hypot(dir.x, dir.y, dir.z) || 1; const dx = dir.x / L, dy = dir.y / L, dz = dir.z / L;
+    for (let i = 0; i < n; i++) this.spawn(K.Chunk, p.x, p.y, p.z, dx * rand(1.5, 4.2) + rand(-0.9, 0.9), dy * rand(1, 3) + rand(0.2, 1.6), dz * rand(1.5, 4.2) + rand(-0.9, 0.9), rand(0.35, 0.8), 0.012 * size, 0.026 * size, 0.42, 0.015, 0.015, 0.95, 9.8, 0.25);
+    for (let i = 0; i < Math.round(3 * q); i++) this.spawn(K.Smoke2, p.x, p.y, p.z, dx * rand(0.6, 1.4), rand(0, 0.5), dz * rand(0.6, 1.4), rand(0.3, 0.6), 0.08 * size, 0.28 * size, 0.36, 0.02, 0.02, 0.3, -0.05, 2.5, 0, 0.4);
+  }
+  private pools?: THREE.InstancedMesh; private poolN = 0; private poolM = new THREE.Matrix4(); private poolQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+  /** Dark pool on the ground under a body or a wound. */
+  bloodPool(p: { x: number; y: number; z: number }, size = 1) {
+    if (!this.pools) {
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!; const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(70,4,4,.95)'); gr.addColorStop(0.55, 'rgba(90,6,6,.8)'); gr.addColorStop(1, 'rgba(90,6,6,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c); this.pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 240); this.pools.frustumCulled = false; this.pools.count = 0; this.group.add(this.pools);
+    }
+    const i = this.poolN % 240; this.poolN++; const sc = (0.45 + Math.random() * 0.5) * size; this.poolM.compose(new THREE.Vector3(p.x, p.y + 0.02, p.z), this.poolQ, new THREE.Vector3(sc, sc, 1)); this.pools.setMatrixAt(i, this.poolM); this.pools.count = Math.min(240, this.poolN); this.pools.instanceMatrix.needsUpdate = true;
+  }
+
   /** size ≈ kilograms of filler; frag grenade 0.5, FPV 2, 152 mm 7 */
   blast(p: THREE.Vector3, size: number, ground: boolean) {
     const s = Math.cbrt(size) * 1.25, q = this.quality; const snow = U.uSnow.value > 0.5; const dr = snow ? 0.6 : 0.2, dg = snow ? 0.6 : 0.165, db = snow ? 0.62 : 0.125;

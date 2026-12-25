@@ -1,18 +1,18 @@
 import { ARSENAL, GUN, type GunDef, type GunId } from './combat';
 
 export type Finish = 'standard' | 'woodland' | 'desert' | 'black';
-export type Optic = 'iron' | 'reflex' | '2x' | '4x' | '6x';
+export type Optic = 'iron' | 'reflex' | '2x' | '4x' | '6x' | '10x';
 export interface WeaponSetup { finish: Finish; optic: Optic; suppressor: boolean; extended: boolean }
 export interface Loadout { slots: GunId[]; weapons: Partial<Record<GunId, WeaponSetup>>; name: string }
 export const FINISHES: { id: Finish; name: string; color: number }[] = [
   { id: 'standard', name: 'Factory', color: 0xffffff }, { id: 'woodland', name: 'Woodland', color: 0x83906b }, { id: 'desert', name: 'Desert', color: 0xc49a68 }, { id: 'black', name: 'Black', color: 0x60666b },
 ];
 export const OPTICS: { id: Optic; name: string; zoom: number }[] = [
-  { id: 'iron', name: 'Iron sights', zoom: 1 }, { id: 'reflex', name: 'Reflex', zoom: 1.35 }, { id: '2x', name: '2× optic', zoom: 2 }, { id: '4x', name: '4× scope', zoom: 4.6 }, { id: '6x', name: '6× scope', zoom: 6 },
+  { id: 'iron', name: 'Iron sights', zoom: 1 }, { id: 'reflex', name: 'Reflex', zoom: 1.35 }, { id: '2x', name: '2× optic', zoom: 2 }, { id: '4x', name: '4× scope', zoom: 4.6 }, { id: '6x', name: '6× scope', zoom: 6 }, { id: '10x', name: '10× scope (SVD mod)', zoom: 10 },
 ];
 export const PRESETS = ['Standard', 'Assault', 'Support', 'Marksman'] as const;
 const KEY = 'zarechensk.loadout.v1';
-export const opticsFor = (id: GunId): Optic[] => id === 'svd' ? ['4x', '6x'] : id === 'rpg' ? ['iron'] : id === 'pm' ? ['iron', 'reflex'] : ['iron', 'reflex', '2x'];
+export const opticsFor = (id: GunId): Optic[] => id === 'svd' ? ['4x', '6x', '10x'] : id === 'rpg' ? ['iron'] : id === 'pm' ? ['iron', 'reflex'] : ['iron', 'reflex', '2x'];
 export const canSuppress = (id: GunId) => ['ak', 'ak74', 'svd', 'mosin', 'pm'].includes(id);
 export const canExtend = (id: GunId) => ['ak', 'ak74', 'pkm', 'svd', 'pm'].includes(id);
 export const setupFor = (id: GunId, l: Loadout): WeaponSetup => ({ finish: 'standard', optic: id === 'svd' ? '4x' : 'iron', suppressor: false, extended: false, ...l.weapons[id] });
@@ -30,7 +30,7 @@ export function readLoadout(): Loadout {
 export function saveLoadout(l: Loadout) { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { /* storage is optional */ } }
 export function effectiveGun(id: GunId, l: Loadout): GunDef {
   const d = GUN[id], s = setupFor(id, l), out = { ...d }; const optic = OPTICS.find(o => o.id === s.optic)!;
-  if (s.optic !== 'iron') { out.zoom = optic.zoom; out.scope = s.optic === '4x' || s.optic === '6x'; }
+  if (s.optic !== 'iron') { out.zoom = optic.zoom; out.scope = s.optic === '4x' || s.optic === '6x' || s.optic === '10x'; }
   if (s.extended) out.mag = id === 'pkm' ? 150 : id === 'svd' ? 20 : id === 'pm' ? 12 : 45;
   if (s.suppressor) { out.v0 *= 0.93; out.dmg *= 0.93; out.spread *= 0.92; }
   return out;
