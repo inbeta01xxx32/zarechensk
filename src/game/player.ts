@@ -85,7 +85,10 @@ class ViewModel {
     this.gun.rotation.set(this.rise + run * -0.42 - this.draw * 0.8 + this.tilt * 0.75 + rs * 0.42 + this.look.y * 0.5 + sy * 0.7 * (1 - a * 0.7) - 0.02 * hk, run * 0.95 + this.look.x * 0.9 + sx * 0.7 * (1 - a * 0.7) + rs * 0.12 + 0.028 * hk, this.roll + run * 0.25 - rs * 0.42 + bx * 1.4 - p.lean * 0.06 - 0.02 * hk, 'YXZ'); this.gun.updateMatrix(); this.rocket.position.copy(this.gun.position); this.rocket.quaternion.copy(this.gun.quaternion); this.rocket.visible = this.id === 'rpg' && (p.mag > 0 || rl > 0.62);
     const gq = q2.copy(this.gun.quaternion).clone(); const tl = (v: THREE.Vector3) => v.applyQuaternion(gq).add(P); const dir = (x: number, y: number, z: number) => V(x, y, z).applyQuaternion(gq); this.muz.copy(G.muzzle); if (setupFor(this.id, p.g.loadout).suppressor) this.muz.z -= 0.15; this.muz.applyQuaternion(gq).add(P);
     // right hand on the pistol grip, index on the trigger
-    const gr = G.grip; const rw = tl(V(gr.x + 0.042, gr.y + 0.006, gr.z + 0.012));
+    // Firing hand: most weapons want the wrist 4.2 cm outboard of the grip anchor; the RPG's pistol grip
+    // sits further out on its own, so it gets its own offset.
+    const RX = this.id === 'rpg' ? 0.060 : 0.042;
+    const gr = G.grip; const rw = tl(V(gr.x + RX, gr.y + 0.006, gr.z + 0.012));
     // palm on the left flank of the grip, fingers wrapping forward and around it
     this.solve(this.arms[1], rw, dir(-0.42, -0.26, -0.87), dir(-1, 0.10, 0.02), V(0.8, -0.9, 0.35), 1.05, p.firing > 0 ? 0.55 : 0.3);
     // left hand: handguard, or working the magazine during a reload
