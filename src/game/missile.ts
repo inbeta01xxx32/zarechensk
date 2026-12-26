@@ -23,7 +23,7 @@ export class Missile {
   private root: THREE.Group; private glow: THREE.Mesh; private trailT = 0; private warnT = 0;
   private readonly detonate: number; private readonly speedRate: number;
 
-  constructor(public g: Game, kind: MissileKind, target: THREE.Vector3, from: THREE.Vector3, speed: number, size: number) {
+  constructor(public g: Game, kind: MissileKind, target: THREE.Vector3, from: THREE.Vector3, speed: number, size: number, public ghost = false) {
     this.kind = kind; this.target = target.clone(); this.detonate = size;
     this.pos = from.clone();
     this.vel.copy(this.target).sub(this.pos).normalize().multiplyScalar(speed);
@@ -101,6 +101,8 @@ export class Missile {
   blow(p: THREE.Vector3) {
     if (!this.alive) return; this.alive = false;
     const g = this.g; this.g.w.scene.remove(this.root);
+    // a ghost copy only flies: the host owns every crater and every casualty
+    if (this.ghost) { this.glow.geometry.dispose(); return; }
     const size = this.detonate, big = this.kind === 'icbm';
     g.w.land.addCrater(p.x, p.z, big ? 18 : 11, big ? 6.4 : 3.8); g.w.terrain.stamp(p.x, p.z, big ? 40 : 26); g.w.flora.dirty = true;
     g.explode(p.clone().setY(Math.max(p.y, g.w.land.h(p.x, p.z))), size, 0, this.g.player);

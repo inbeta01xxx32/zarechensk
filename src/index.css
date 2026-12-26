@@ -135,3 +135,34 @@
 .hud>.nuke-armed{position:fixed;left:50%;top:9%;transform:translateX(-50%);z-index:12;display:flex;gap:10px;align-items:center;padding:5px 14px;background:rgba(8,10,9,.6);border:1px solid #2c3129;color:#a9b0a1;font-size:9px;letter-spacing:.22em;pointer-events:none}
 .hud>.nuke-armed kbd{margin-right:4px}
 .worldmark.nuke-mark{color:#c9d0c0}.worldmark.nuke-mark .wm-diamond{border-color:#c9d0c0}
+
+/* ── five canisters in one row: narrow, mono, no iconography */
+.nuke-modes button{font-size:8px;letter-spacing:.12em;padding:7px 2px}
+
+/* ── multiplayer */
+.mp{display:grid;gap:14px}
+.mp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:900px){.mp-grid{grid-template-columns:1fr}}
+.mp-card{display:grid;gap:8px;padding:14px;background:rgba(12,14,13,.6);border:1px solid #242922}
+.mp-card label{font-size:9px;letter-spacing:.2em;color:#7d8478}
+.mp-input{width:100%;padding:8px 10px;background:#0c0f0d;border:1px solid #2c322a;color:#e6e9df;font-size:11px;letter-spacing:.1em}
+.mp-input:focus{outline:none;border-color:#5d6455}
+.mp-row{display:flex;gap:6px;align-items:stretch}
+.mp-row .btn{flex:0 0 auto}
+.mp-actions{display:flex;gap:6px;margin-top:4px}
+.mp-actions .btn{flex:1}
+.mp-code{width:100%;min-height:74px;padding:8px 10px;background:#0a0c0b;border:1px solid #2c322a;color:#9ba192;font-size:9px;line-height:1.5;resize:vertical;word-break:break-all}
+.mp-code:focus{outline:none;border-color:#5d6455}
+.mp-hint{font-size:8px;line-height:1.6;letter-spacing:.08em;color:#6b7166}
+.mp-status{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid #242922;background:rgba(10,12,11,.55)}
+.mp-pill{padding:4px 10px;border:1px solid #3a4038;color:#9ba192;font-size:9px;letter-spacing:.18em}
+.mp-pill.ok{border-color:#3f6b45;color:#b7d3b4}
+.mp-pill.bad{border-color:#6d2f27;color:#d98a78}
+.mp-err{color:#d98a78}
+.mp-roster{display:flex;gap:8px;flex-wrap:wrap}
+.mp-player{display:flex;gap:10px;align-items:baseline;padding:7px 12px;border:1px solid #242922;background:rgba(10,12,11,.55)}
+.mp-player b{font-size:11px;letter-spacing:.12em}
+.mp-player span{font-size:8px;letter-spacing:.14em;color:#7d8478}
+/* in-world session pill */
+.net-pill{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:13;display:flex;gap:8px;align-items:center;padding:4px 12px;background:rgba(8,10,9,.66);border:1px solid #2c3129;color:#9ba192;font-size:8px;letter-spacing:.2em;pointer-events:none}
+.net-pill i{width:5px;height:5px;background:#7ec08a;border-radius:50%;box-shadow:0 0 6px #7ec08a}

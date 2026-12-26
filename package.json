@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:net": "node scripts/net-test.mjs"
   },
   "dependencies": {
     "@fontsource/pt-mono": "^5.3.1",

@@ -20,7 +20,7 @@ export function StrikePanel({ game, onDeploy }: { game: Game; onDeploy?: () => v
   const st = STRIKE[mode];
   return <div className={'nuke-panel' + (pending ? ' live' : armed ? ' armed' : '')}>
     <div className="nuke-head"><b>SPECIAL WEAPON</b><span className="mono">{pending ? 'RELEASE' : flying ? 'IN FLIGHT' : armed ? 'ARMED' : 'SAFE'}</span></div>
-    <div className="nuke-modes">{(['nuke', 'icbm', 'cruise'] as const).map(m => <button key={m} className={mode === m && armed ? 'on' : ''} onClick={() => go(() => game.setStrikeMode(m))}>{STRIKE[m].short}</button>)}</div>
+    <div className="nuke-modes">{(['nuke', 'icbm', 'cruise', 'missile', 'bomber'] as const).map(m => <button key={m} className={mode === m && armed ? 'on' : ''} onClick={() => go(() => game.setStrikeMode(m))}>{STRIKE[m].short}</button>)}</div>
     <p className="nuke-info">{st.info}</p>
     <div className="nuke-aim"><span>AIM POINT</span><b>{pt ? `${game.gridRef(pt)} · ${st.r} M` : 'NOT SET'}</b></div>
     {pending && <div className="nuke-count"><b>{Math.max(0, game.nukeT).toFixed(1)}</b><span>SECONDS TO DETONATION</span></div>}
@@ -29,7 +29,7 @@ export function StrikePanel({ game, onDeploy }: { game: Game; onDeploy?: () => v
       {mode === 'nuke'
         ? <><button className="btn" disabled={!pt || !armed} onClick={() => { go(() => game.startNuke(15)); onDeploy?.(); }}>15 S</button>
           <button className="btn primary" disabled={!pt || !armed} onClick={() => { go(() => game.nukeNow()); onDeploy?.(); }}>IMMEDIATE</button></>
-        : <button className="btn primary" disabled={!pt || !armed} onClick={fire}>RELEASE SALVO</button>}
+        : <button className="btn primary" disabled={!pt || !armed} onClick={fire}>{mode === 'bomber' ? 'LAUNCH BOMBER RUN' : mode === 'missile' ? 'FIRE MISSILE' : 'RELEASE SALVO'}</button>}
       <button className="btn" disabled={!armed && !pending} onClick={() => go(() => game.abortNuke())}>SAFE</button>
     </div>}
     {(armed || pending) && !pt && <div className="nuke-abort" style={{ border: 0, color: '#6f7568' }}>CLICK THE MAP TO PLACE THE AIM POINT</div>}

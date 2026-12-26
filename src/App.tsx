@@ -6,6 +6,7 @@ import { Hud } from './ui/Hud';
 import { MapCanvas, MapOrders, StrikePanel } from './ui/Map';
 import { TouchControls, isTouchDevice } from './ui/Touch';
 import { MISSIONS } from './game/missions';
+import type { Net } from './net/net';
 
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null), W = useRef<World | null>(null), G = useRef<Game | null>(null);
@@ -19,6 +20,8 @@ export default function App() {
   const [ready, setReady] = useState(false), [load, setLoad] = useState('Initialising renderer'), [audioP, setAudioP] = useState(0), [screen, setScreen] = useState<Screen>('main'), [mode, setMode] = useState<'menu' | 'play' | 'pause' | 'map' | 'end'>('menu'), [, setTick] = useState(0), [win, setWin] = useState(false);
   const [settings, setSettingsState] = useState<Settings>({ sens: 1, fov: 78, volume: 0.8, quality: 'high', bob: 1, dynRes: true, res: 1, bright: 1 });
   const attract = useRef(0), modeRef = useRef(mode); modeRef.current = mode;
+  const netRef = useRef<Net | null>(null); const [net, setNetState] = useState<Net | null>(null);
+  const setNet = (n: Net | null) => { netRef.current = n; setNetState(n); };
   const setSettings = (s: Settings) => { setSettingsState(s); G.current?.settings(s); localStorage.setItem('zarechensk.settings', JSON.stringify(s)); };
   useEffect(() => { try { const s = JSON.parse(localStorage.getItem('zarechensk.settings') ?? 'null'); if (s) setSettingsState({ ...settings, ...s }); } catch { /* defaults */ } }, []);
   useEffect(() => {
@@ -28,14 +31,16 @@ export default function App() {
   }, []);
   useEffect(() => { const kick = () => { if (G.current?.audio.ready) setAudioReady(true); }; addEventListener('pointerdown', kick); addEventListener('keydown', kick); return () => { removeEventListener('pointerdown', kick); removeEventListener('keydown', kick); }; }, []);
   const initAudio = async () => { const g = G.current!; setLoad('Decoding recorded firearm and battlefield audio'); await g.initAudio(f => setAudioP(f)); g.settings(settings); setLoad('Audio ready'); setAudioP(0); setAudioReady(true); };
-  const launch = useCallback((cfg: GameConfig) => { const g = G.current!; g.settings(settings); g.audio.kick(); g.start(cfg); setMode('play'); setScreen('main'); g.lock(); lockLandscape(); }, [settings]);
+  const launch = useCallback((cfg: GameConfig) => { const g = G.current!; if (!g) return; g.settings(settings); g.audio.kick(); netRef.current?.attach(g); g.start(cfg); if (netRef.current) g.netSay(`MULTIPLAYER · ${netRef.current.statusText()}`); setMode('play'); setScreen('main'); g.lock(); lockLandscape(); }, [settings]);
+  // a client launches the battle its host announced
+  useEffect(() => { if (net) net.onStart = cfg => launch(cfg as GameConfig); }, [net, launch]);
   const resume = () => { setMode('play'); G.current?.resume(); };
-  const abort = () => { G.current?.dispose(); setMode('menu'); setScreen('main'); };
+  const abort = () => { G.current?.dispose(); netRef.current?.unbind(); setMode('menu'); setScreen('main'); };
   const restart = () => { const g = G.current!; const c = { ...g.cfg, checkpoint: g.mission ? Math.min(g.checkpoint, g.mission.def.phases.length - 1) : 0 }; launch(c); };
   const next = () => { const g = G.current!, i = MISSIONS.findIndex(m => m.id === g.mission?.def.id), m = MISSIONS[Math.min(MISSIONS.length - 1, i + 1)]; launch({ ...g.cfg, mission: m.id, checkpoint: 0, sky: m.sky, weather: m.weather, winter: !!m.winter }); };
   const g = G.current;
   return <div className="app"><canvas ref={canvas} className="game-canvas" onClick={() => { if (mode === 'play') G.current?.lock(); }} />
-    {mode === 'menu' && <MainMenu onLaunch={launch} onScreen={() => {}} screen={screen} setScreen={setScreen} loading={load} ready={ready} initAudio={initAudio} audioProgress={audioP} audioOn={audioReady} game={g} />}
+    {mode === 'menu' && <MainMenu onLaunch={launch} onScreen={() => {}} screen={screen} setScreen={setScreen} loading={load} ready={ready} initAudio={initAudio} audioProgress={audioP} audioOn={audioReady} game={g} net={net} onNet={setNet} />}
     {(mode === 'play' || mode === 'pause' || mode === 'map') && g && <Hud game={g} h={g.hud} />}
     {touch && mode === 'play' && g && <TouchControls game={g} onPause={() => g.pause()} />}
     {mode === 'pause' && g && <Pause key={pauseTab} game={g} initialTab={pauseTab} onResume={resume} onAbort={abort} onMap={() => setMode('map')} settings={settings} setSettings={setSettings} />}
