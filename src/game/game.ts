@@ -26,13 +26,13 @@ export type Binds = Record<string, string>;
 export const DEFAULT_BINDS: Record<string, string> = {
   KeyW: 'KeyW', KeyA: 'KeyA', KeyS: 'KeyS', KeyD: 'KeyD', ShiftLeft: 'ShiftLeft', Space: 'Space', ControlLeft: 'ControlLeft',
   KeyQ: 'KeyQ', KeyE: 'KeyE', KeyR: 'KeyR', KeyC: 'KeyC', KeyZ: 'KeyZ', KeyV: 'KeyV', KeyG: 'KeyG', KeyT: 'KeyT', KeyH: 'KeyH',
-  KeyF: 'KeyF', KeyN: 'KeyN', KeyB: 'KeyB', KeyJ: 'KeyJ', KeyM: 'KeyM', KeyX: 'KeyX', KeyU: 'KeyU', KeyY: 'KeyY',
+  KeyF: 'KeyF', KeyN: 'KeyN', KeyB: 'KeyB', KeyJ: 'KeyJ', KeyK: 'KeyK', KeyM: 'KeyM', KeyX: 'KeyX', KeyU: 'KeyU', KeyY: 'KeyY',
 };
 export const BIND_LABELS: Record<string, string> = {
   KeyW: 'FORWARD', KeyA: 'LEFT', KeyS: 'BACK', KeyD: 'RIGHT', ShiftLeft: 'SPRINT / HOLD BREATH', Space: 'JUMP / STAND', ControlLeft: 'PRONE',
   KeyQ: 'LEAN LEFT', KeyE: 'LEAN RIGHT', KeyR: 'RELOAD', KeyC: 'CROUCH', KeyZ: 'FIRE MODE', KeyV: 'DRONE / NIGHT VISION', KeyG: 'GRENADE',
   KeyT: 'SMOKE', KeyH: 'BANDAGE / JAMMER', KeyF: 'INTERACT / VEHICLE', KeyN: 'NIGHT VISION / SUPPRESS', KeyB: 'FIRETEAM ASSAULT',
-  KeyJ: 'FIRETEAM FLANK', KeyM: 'TACTICAL MAP', KeyX: 'DETONATE / ARTY', KeyU: 'DRONE HANGAR', KeyY: 'CYCLE WEAPON',
+  KeyJ: 'FIRETEAM FLANK', KeyK: 'FIRETEAM SMOKE', KeyM: 'TACTICAL MAP', KeyX: 'DETONATE / ARTY', KeyU: 'DRONE HANGAR', KeyY: 'CYCLE WEAPON',
 };
 export function loadBinds(): Binds { try { const o = JSON.parse(localStorage.getItem(BINDS_KEY) ?? '{}') as Binds; return o && typeof o === 'object' ? o : {}; } catch { return {}; } }
 export function saveBinds(b: Binds) { try { localStorage.setItem(BINDS_KEY, JSON.stringify(b)); } catch { /* private mode */ } }
@@ -69,7 +69,7 @@ class Input {
 export interface Corpse { rig: Rig; rag: Ragdoll; f: 0 | 1; gun: string; looted: boolean }
 export interface Device extends Target { tag: string; dev: 'jammer' | 'radar'; group: THREE.Group; deadT: number }
 export interface Settings { sens: number; fov: number; volume: number; quality: Quality; /** Let the renderer pick (and keep re-picking) the preset from measured frame cost. */ qualityAuto?: boolean; bob: number; dynRes: boolean; res: number; bright?: number }
-export type CmdMode = 'attack' | 'defend' | 'suppress' | 'flank' | 'mount' | 'dismount';
+export type CmdMode = 'attack' | 'defend' | 'suppress' | 'flank' | 'smoke' | 'mount' | 'dismount' | 'drive';
 
 export interface GameConfig { mode: 'campaign' | 'sandbox'; mission?: string; checkpoint?: number; sky: 'overcast' | 'day' | 'dusk' | 'night' | 'mist'; weather: 'clear' | 'rain' | 'snow' | 'fog'; winter: boolean; infinite: boolean; bottomless: boolean; difficulty: number; allies: number; enemies: number; seed: number; /** sandbox scenario id (see scenarios.ts) */ scenario?: string; /** let the sky and the weather move during the battle */ dayCycle?: boolean }
 
@@ -278,7 +278,7 @@ export class Game {
     let mate: Soldier | null = null, bd = 60; for (const s of this.soldiers) if (s.alive && s.f === 0) { const d = Math.hypot(s.pos.x - x, s.pos.z - z); if (d < bd) { bd = d; mate = s; } }
     if (mate) { this.selMate = this.selMate === mate ? null : mate; this.msg(this.selMate ? 'Teammate selected · click ground to order' : 'Teammate deselected', 'radio', 2); this.audio.play('squelch', { bus: 'ui', gain: 0.5 }); return; }
     const kind = this.cmdMode, at = V(x, 0, z); at.y = this.w.land.h(x, z);
-    if (kind === 'mount') { this.orderMount(x, z); return; } if (kind === 'dismount') { this.orderDismount(x, z); return; }
+    if (kind === 'mount') { this.orderMount(x, z); return; } if (kind === 'dismount') { this.orderDismount(x, z); return; } if (kind === 'drive') { this.orderVehicle(x, z); return; }
     this.orderTeam(kind, at, this.selMate && this.selMate.alive ? this.selMate : null);
     this.cmdMarks = this.cmdMarks.filter(c => this.time - c.t < 180); this.cmdMarks.push({ x, z, kind, t: this.time }); if (this.cmdMarks.length > 8) this.cmdMarks.shift();
   }
@@ -286,6 +286,16 @@ export class Game {
   orderTeam(kind: CmdMode, at: THREE.Vector3, sel: Soldier | null) {
     const team = sel ? [sel] : this.soldiers.filter(s => s.alive && s.f === 0 && s.pos.distanceTo(this.player.pos) < 260);
     if (!team.length) { this.msg('No friendlies in range to order', 'radio', 3); return; }
+    if (kind === 'smoke') {
+      // pop smoke on the point rather than on the man: the team throws it and then keeps its head down
+      for (const s of team) {
+        const p = s.eye(V()), dx = at.x - p.x, dz = at.z - p.z, L = Math.max(1, Math.hypot(dx, dz)), T = clamp(L / 14, 0.8, 2);
+        const v = V(dx / T, (at.y - p.y) / T + 4.9 * T, dz / T);
+        this.projs.add('smoke', p, v, s.f, s, 2.6);
+      }
+      this.msg(`${sel ? 'Teammate' : 'Fireteam'}: smoke on that point`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+      return;
+    }
     if (kind === 'suppress') {
       for (const s of team) { s.command({ kind: 'suppress', p: at.clone(), r: 22 }); s.focus = at.clone(); }
       this.msg(`${sel ? 'Teammate' : 'Fireteam'}: suppressing that area`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
@@ -655,6 +665,15 @@ export class Game {
     this.msg(n ? `${n} man${n === 1 ? '' : 'men'} moving to the ${VEH[v.type].name}` : `No room left in the ${VEH[v.type].name}`, n ? 'radio' : 'warn', 4);
     this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
   }
+  /** Send the friendly hull nearest the point there and let it hold: the vehicle half of a map order. */
+  orderVehicle(x: number, z: number) {
+    let v: Vehicle | null = null, bd = 140;
+    for (const q of this.vehicles) if (q.alive && q.f === 0 && q.driver !== 'player') { const d = Math.hypot(q.pos.x - x, q.pos.z - z); if (d < bd) { bd = d; v = q; } }
+    if (!v) { this.msg('No friendly vehicle to send', 'warn', 3); return; }
+    if (v.driver === null) v.driver = 'ai';
+    v.order = { p: V(x, this.w.land.h(x, z), z), r: 16 }; v.path = this.route(v.pos, v.order.p);
+    this.msg(`${VEH[v.type].name} moving to that grid`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+  }
   /** Unload everybody from the friendly hull near that point. */
   orderDismount(x: number, z: number) {
     let v: Vehicle | null = null, bd = 55;
@@ -663,7 +682,7 @@ export class Game {
     const n = v.crew.length; v.unload(); this.msg(`${n} man${n === 1 ? '' : 'men'} dismounting · ${VEH[v.type].name}`, 'radio', 3);
     this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
   }
-  orderSquad(kind: 'follow' | 'attack' | 'hold' | 'suppress' | 'flank') { const p = this.w.cam.position, d = V(0, 0, -1).applyQuaternion(this.w.cam.quaternion); const h = this.w.phys.ray(p.x, p.y, p.z, d.x, d.y, d.z, 350); const at = h ? V(h.x, h.y, h.z) : p.clone().addScaledVector(d, 60); if (kind === 'suppress' || kind === 'flank') { this.orderTeam(kind, at, this.selMate && this.selMate.alive ? this.selMate : null); return; } for (const s of this.soldiers) if (s.alive && s.f === 0 && s.pos.distanceTo(this.player.pos) < 120) s.order = kind === 'follow' ? { kind: 'follow', who: this.player, r: 8 } : kind === 'hold' ? { kind: 'hold', p: s.pos.clone(), r: 16 } : { kind: 'attack', p: at.clone(), r: 14 }; this.msg(kind === 'attack' ? 'Fireteam: assault marked position' : kind === 'hold' ? 'Fireteam: hold position' : 'Fireteam: on me', 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 }); }
+  orderSquad(kind: 'follow' | 'attack' | 'hold' | 'suppress' | 'flank' | 'smoke') { const p = this.w.cam.position, d = V(0, 0, -1).applyQuaternion(this.w.cam.quaternion); const h = this.w.phys.ray(p.x, p.y, p.z, d.x, d.y, d.z, 350); const at = h ? V(h.x, h.y, h.z) : p.clone().addScaledVector(d, 60); if (kind === 'suppress' || kind === 'flank' || kind === 'smoke') { this.orderTeam(kind, at, this.selMate && this.selMate.alive ? this.selMate : null); return; } for (const s of this.soldiers) if (s.alive && s.f === 0 && s.pos.distanceTo(this.player.pos) < 120) s.order = kind === 'follow' ? { kind: 'follow', who: this.player, r: 8 } : kind === 'hold' ? { kind: 'hold', p: s.pos.clone(), r: 16 } : { kind: 'attack', p: at.clone(), r: 14 }; this.msg(kind === 'attack' ? 'Fireteam: assault marked position' : kind === 'hold' ? 'Fireteam: hold position' : 'Fireteam: on me', 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 }); }
 
   // ───────────────────────────── frame
   private frame = (now: number) => {
@@ -691,7 +710,7 @@ export class Game {
     }
     if (I.hit('KeyV') && this.piloting) { const d = this.piloting; if (d.type === 'fpv' || d.type === 'fiber') { d.acro = !d.acro; this.msg(d.acro ? 'ACRO MODE · W/S throttle · mouse rates' : 'STABILISED MODE', 'info', 3); } }
     if (I.hit('KeyG') && this.piloting) this.markAtReticle(); if (I.hit('KeyX')) { if (this.piloting && (this.piloting.type === 'fpv' || this.piloting.type === 'fiber')) this.detonate(); else if (this.piloting) this.callArty(); }
-    if (I.hit('KeyB')) this.orderSquad('attack'); if (I.hit('KeyN')) this.orderSquad('suppress'); if (I.hit('KeyJ')) this.orderSquad('flank'); if (I.hit('KeyH')) this.orderSquad('hold'); if (I.hit('KeyC') && !this.piloting && this.mission?.def.arty && I.down('ShiftLeft')) this.callArty(); if (I.hit('F6') && this.cfg.mode === 'sandbox') this.onPause?.('sandbox');
+    if (I.hit('KeyB')) this.orderSquad('attack'); if (I.hit('KeyN')) this.orderSquad('suppress'); if (I.hit('KeyJ')) this.orderSquad('flank'); if (I.hit('KeyH')) this.orderSquad('hold'); if (I.hit('KeyK')) this.orderSquad('smoke'); if (I.hit('KeyC') && !this.piloting && this.mission?.def.arty && I.down('ShiftLeft')) this.callArty(); if (I.hit('F6') && this.cfg.mode === 'sandbox') this.onPause?.('sandbox');
     if (I.hit('Escape')) this.pause(); if (I.hit('KeyM') || I.hit('Tab')) this.onPause?.('map'); if (I.hit('KeyU')) this.onPause?.('hangar');
     if (this.piloting) this.pilotInput(dt); this.ghostBody(dt); this.player.update(dt); if (this.dead) this.deathCam(dt); this.updateHint();
     this.regrid(); const near = this.nearBuf; near.length = 0; for (const s of this.soldiers) if (s.alive) near.push(s); near.sort((a, b) => a.pos.distanceToSquared(this.player.pos) - b.pos.distanceToSquared(this.player.pos)); let n = 0; for (const s of near) { const d2 = s.pos.distanceToSquared(this.player.pos); if (!s.alive) continue; const dd = Math.sqrt(d2); if (dd > 950) continue; const every = dd < 300 ? 1 : dd < 500 ? 2 : 5; if ((this.tick + s.id) % every) continue; s.update(dt * every); if (++n > 64) break; }

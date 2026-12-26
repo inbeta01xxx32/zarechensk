@@ -39,8 +39,10 @@ and advances on the frame it dies.
   into it whether or not anyone is visible
 * **FLANK POSITION** (`J`): each man takes a lateral waypoint off the straight line first, then assaults
   the objective from the side
+* **POP SMOKE** (`K`): the team throws smoke onto the coordinate, not onto itself
+* **SEND VEHICLE**: the friendly hull nearest the point drives there and holds
 * a `focus` point biases target selection toward the ground a soldier was given
-* new map buttons for both, and `H` for hold; the vehicle orders (mount / dismount) are unchanged
+* new map buttons for all of them, and `H` for hold; mount / dismount are unchanged
 
 ### A sky that moves
 
