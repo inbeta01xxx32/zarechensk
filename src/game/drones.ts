@@ -14,11 +14,11 @@ export const PAYLOADS: Record<PayloadId, Payload> = {
   pg7: { name: 'PG-7 HEAT warhead', short: 'PG-7', kind: 'missile', speed: 95, blast: 2.2, direct: 760, count: 1, mass: 1.4, desc: 'Shaped-charge warhead. On detonation the drone becomes a missile: 95 m/s terminal dive with terminal guidance. Devastating against armour.' },
   rpg7: { name: 'RPG-7 rocket', short: 'RPG-7', kind: 'missile', speed: 140, blast: 2.6, direct: 820, count: 1, mass: 1.9, desc: 'Full RPG-7 round slung under the frame. 140 m/s missile strike, large shaped-charge effect.' },
   vog: { name: 'VOG-17 grenades ×4', short: 'VOG-17', kind: 'drop', speed: 0, blast: 0.6, direct: 0, count: 4, mass: 0.6, desc: 'Four 30 mm grenades, dropped ballistically. Anti-personnel.' },
-  bomb82: { name: '82 mm mortar bombs ×2', short: '82 mm', kind: 'drop', speed: 0, blast: 1.3, direct: 300, count: 2, mass: 2.2, desc: 'Two 82 mm bombs. Direct hits penetrate light armour.' },
+  bomb82: { name: '82 mm mortar bombs ×2', short: '82 mm', kind: 'drop', speed: 0, blast: 2.6, direct: 300, count: 2, mass: 2.2, desc: 'Two 82 mm bombs. Direct hits penetrate light armour.' },
   tm62: { name: 'TM-62 mines ×2', short: 'TM-62', kind: 'mine', speed: 0, blast: 2.5, direct: 0, count: 2, mass: 2.8, desc: 'Two anti-tank mines. Dropped, they arm on the ground and detonate under vehicles and infantry.' },
   thermo: { name: 'Thermobaric charge', short: 'THERMO', kind: 'airburst', speed: 0, blast: 3.6, direct: 0, count: 1, mass: 1.6, desc: 'Fuel-air explosive. Airbursts 2 m above the ground: huge fireball, lethal over a wide radius, starts fires.' },
-  bomb40: { name: '40 kg demolition bomb', short: '40KG', kind: 'drop', speed: 0, blast: 4.4, direct: 620, count: 1, mass: 40, desc: 'Improvised 40 kg charge slung under the frame. Levels a trench line; the quad wallows on the way in.' },
-  bomb100: { name: '100 kg general-purpose bomb', short: '100KG', kind: 'drop', speed: 0, blast: 7.4, direct: 980, count: 1, mass: 100, desc: 'A full-size FAB-100 case on a heavy-lift frame. Kilometre-scale shockwave: armour, buildings, everything. You will not out-climb a rifle after release.' },
+  bomb40: { name: '40 kg demolition bomb', short: '40KG', kind: 'drop', speed: 0, blast: 4.8, direct: 620, count: 1, mass: 40, desc: 'Improvised 40 kg charge slung under the frame. Levels a trench line; the quad wallows on the way in.' },
+  bomb100: { name: '100 kg general-purpose bomb', short: '100KG', kind: 'drop', speed: 0, blast: 8.6, direct: 980, count: 1, mass: 100, desc: 'A full-size FAB-100 case on a heavy-lift frame. Kilometre-scale shockwave: armour, buildings, everything. You will not out-climb a rifle after release.' },
   frag: { name: 'Fragmentation sleeve', short: 'FRAG', kind: 'airburst', speed: 0, blast: 2.0, direct: 210, count: 1, mass: 0.4, desc: 'An anti-personnel sleeve that shreds everything under the drone. No armour effect, no weight penalty.' },
 };
 /** Camera bays. A thermal head costs you video range; a night head costs nothing but contrast. */
@@ -85,7 +85,9 @@ export class Drone implements Target {
     if (pl.kind === 'missile') { const dir = this.vel.lengthSq() > 4 ? this.vel.clone().normalize() : V(0, 0, -1).applyQuaternion(this.q); this.g.projs.add('missile', p, dir.multiplyScalar(pl.speed), this.f, who, 6, p.clone().addScaledVector(dir, 80), pl.speed); }
     else if (pl.kind === 'mine') this.g.projs.add('mine', p, this.vel.clone(), this.f, who, 40);
     else if (pl.kind === 'airburst') this.g.projs.add('thermo' as never, p, this.vel.clone(), this.f, who, 40);
-    else this.g.projs.add(this.type === 'bomber' ? 'heavybomb' : 'vog', p, this.vel.clone(), this.f, who, 30);
+    // The store decides the warhead, not the airframe: a 100 kg bomb used to fall as a copy of an
+    // 82 mm mortar bomb because every bomber drop became the same 'heavybomb' projectile.
+    else { const heavy = pl.mass >= 10; this.g.projs.add(heavy ? 'heavybomb' : 'vog', p, this.vel.clone(), this.f, who, 30, undefined, 0, { blast: pl.blast, dmg: pl.direct, scale: heavy ? clamp(1.6 + Math.cbrt(pl.mass) * 0.5, 1.8, 3.6) : undefined }); }
     this.g.audio.play('click', { bus: 'ui', gain: 0.5, rate: 0.8 }); return true;
   }
   hurt(d: number, by: Target | null) { if (this.gone) return; this.hp -= d; this.g.w.fx.impact('metal', this.pos, UP, 0.6); if (this.hp <= 0) { if (by === this.g.player) this.g.hitmark(true); if (this.f === 1) this.g.droneKilled(by); if ((this.type === 'fpv' || this.type === 'fiber') && Math.random() < 0.4) this.boom(this.pos); else { this.fall = true; this.alive = false; if (this.piloted) this.g.msg('DRONE HIT: LOSING CONTROL', 'warn'); this.vel.add(V(rand(-3, 3), rand(0, 3), rand(-3, 3))); } } else if (by === this.g.player) this.g.hitmark(false); }

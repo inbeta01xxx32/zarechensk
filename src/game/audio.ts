@@ -32,6 +32,28 @@ function boomBuffer(c: AudioContext, dur: number): AudioBuffer {
     return Math.tanh((sub * 1.7 + rumble + crack) * 1.3) * 0.95;
   });
 }
+/**
+ * Heavy blast design (40-100 kg class). Real large-charge reports are dominated by a long, very low
+ * pressure wave rather than the mid-range "crack" of a grenade: a 4 ms front, two detuned sub sweeps
+ * around 15-60 Hz, a slow rumbling body and a debris patter tail. Layered under the recorded reports.
+ */
+function heavyBoomBuffer(c: AudioContext): AudioBuffer {
+  let p1 = 0, p2 = 0, lp = 0, lp2 = 0, pn = 0; const sr = c.sampleRate;
+  return synth(c, 4.6, t => {
+    const n = Math.random() * 2 - 1, hp = n - pn; pn = n;
+    const crack = hp * Math.exp(-t * 210) * 1.2;
+    const f1 = 64 * Math.exp(-t * 1.15) + 17, f2 = 41 * Math.exp(-t * 0.75) + 13;
+    p1 += 2 * Math.PI * f1 / sr; p2 += 2 * Math.PI * f2 / sr;
+    const env = Math.min(1, t / 0.004) * Math.exp(-t * 1.3);
+    const sub = (Math.sin(p1) * 0.78 + Math.sin(p2) * 0.55) * env;
+    lp += (n - lp) * 0.012; lp2 += (lp - lp2) * 0.05;
+    const mod = 0.7 + 0.3 * Math.sin(t * 7.3 + Math.sin(t * 2.1) * 2);
+    const rumble = lp2 * Math.exp(-t * 0.5) * 3.6 * mod;
+    const body = lp * Math.exp(-t * 3.2) * 2.1;
+    const tick = Math.random() < 0.0022 ? (Math.random() * 2 - 1) * Math.exp(-t * 0.18) * 0.45 : 0;
+    return Math.tanh((crack + sub * 1.55 + body + rumble + tick) * 1.25) * 0.96;
+  });
+}
 interface Loop { src: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode; p: PannerNode; key: string; pos: THREE.Vector3; base: number; ref: number; rate: number; last: THREE.Vector3; dop: number }
 
 /** WebAudio mixer. Every world sound is delayed by distance / 343 m/s and loses its highs to air absorption. */
@@ -49,7 +71,7 @@ export class Audio {
     this.rev = c.createConvolver(); const n = c.sampleRate * 2.6, ir = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let y = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate; const k = 0.5 * Math.exp(-t * 1.2) + 0.04; y += ((Math.random() * 2 - 1) - y) * k; d[i] = y * Math.exp(-t * 2.5) * (t < 0.03 ? t / 0.03 : 1); } for (const e of [0.11, 0.19, 0.31, 0.47]) { const o = Math.floor((e + ch * 0.017) * c.sampleRate); for (let i = 0; i < 900; i++) d[o + i] += (Math.random() * 2 - 1) * 0.35 * Math.exp(-i / 260) * (1 - e); } }
     this.rev.buffer = ir; this.revIn = c.createGain(); this.revIn.gain.value = 0.5; this.revIn.connect(this.rev); this.rev.connect(this.lp);
     this.ringG = c.createGain(); this.ringG.gain.value = 0; this.ringG.connect(comp);
-    this.buf.synth_shot = shotBuffer(c, false); this.buf.synth_shot_big = shotBuffer(c, true); this.buf.synth_boom = boomBuffer(c, 2.6); this.buf.synth_thud = boomBuffer(c, 0.9);
+    this.buf.synth_shot = shotBuffer(c, false); this.buf.synth_shot_big = shotBuffer(c, true); this.buf.synth_boom = boomBuffer(c, 2.6); this.buf.synth_boom_heavy = heavyBoomBuffer(c); this.buf.synth_thud = boomBuffer(c, 0.9);
     const names = Object.keys(AUDIO); let done = 0; await Promise.all(names.map(async k => { try { this.buf[k] = await c.decodeAudioData(dataToBuffer(AUDIO[k])); } catch (e) { console.warn('[audio] decode failed:', k, e); } const f = ++done / names.length; for (const cb of this.progress) cb(f); })); this.ready = true;
   }
   /** Create/resume the context from a user gesture. Safe to call on every input event. */
@@ -93,9 +115,31 @@ export class Audio {
     if (far > 0 && (mid < 0.65 || this.voices < 28)) this.play(pick(big ? ['mg_far0', 'mg_far1'] : ['ak_far0', 'ak_far1']), { pos, gain: far * clamp(0.62 * (1 - (d - 200) / 2200), 0.08, 0.6), raw: true, rate: r });
   }
   explosion(pos: THREE.Vector3, size: number) {
-    const d = pos.distanceTo(this.ear); const near = clamp(1 - (d - 60) / 160, 0, 1), far = clamp((d - 90) / 220, 0, 1); const big = size > 5;
-    if (near > 0) { this.play(big ? 'synth_boom' : 'synth_thud', { pos, gain: near * (big ? 1.3 : 0.95), ref: big ? 34 : 14, rate: rand(0.92, 1.04), wet: 0.75, prio: true }); this.play(big ? pick(['exp0', 'exp1']) : 'exp2', { pos, gain: near * (big ? 1.25 : 0.9), ref: big ? 26 : 14, rate: rand(0.88, 1.06), wet: 0.55 }); if (d < 45) for (let i = 0; i < 5; i++) this.play(pick(['imp1', 'imp2']), { pos: new THREE.Vector3(pos.x + rand(-9, 9), pos.y, pos.z + rand(-9, 9)), gain: rand(0.2, 0.6), delay: rand(0.5, 2.1), rate: rand(0.7, 1.4), ref: 6 }); }
-    if (far > 0) this.play(pick(['exp_far0', 'exp_far1', 'exp_far2']), { pos, gain: far * clamp((big ? 1 : 0.55) * (1 - (d - 90) / 2600), 0.08, 1), raw: true, rate: rand(0.8, 1), wet: 0.2 });
+    const d = pos.distanceTo(this.ear); const big = size > 3.6, mega = size >= 6.5; const ref = mega ? 58 : big ? 34 : 14;
+    const near = clamp(1 - (d - (mega ? 150 : 60)) / (mega ? 380 : 160), 0, 1), far = clamp((d - 90) / 220, 0, 1);
+    if (near > 0) {
+      // the charge itself: recorded report, pitched down and low-passed by mass, plus the sub layer
+      if (mega) {
+        this.play('synth_boom_heavy', { pos, gain: near * 1.5, ref, rate: rand(0.9, 1), wet: 0.95, prio: true });
+        this.play(pick(['exp0', 'exp1']), { pos, gain: near * 1.2, ref, rate: rand(0.66, 0.76), lp: 5400, wet: 0.7, prio: true });
+        this.play('exp2', { pos, gain: near * 0.55, ref, rate: 0.52, lp: 2600, delay: rand(0.05, 0.12), wet: 0.6 });
+        // outdoor slap-back off the treeline, then the very low tail that carries for seconds
+        this.play('synth_boom', { pos, gain: near * 0.62, ref: 60, rate: 0.56, delay: 0.42, wet: 1, lp: 900 });
+        this.play('synth_boom_heavy', { pos, gain: near * 0.34, ref: 60, rate: 0.55, delay: 1.3, wet: 0.85, lp: 220 });
+      } else if (big) {
+        this.play('synth_boom', { pos, gain: near * 1.32, ref, rate: rand(0.9, 1.02), wet: 0.8, prio: true });
+        this.play(pick(['exp0', 'exp1']), { pos, gain: near * 1.2, ref: 26, rate: rand(0.82, 0.94), wet: 0.6 });
+        this.play('synth_boom', { pos, gain: near * 0.4, ref: 42, rate: 0.62, delay: 0.34, wet: 0.9, lp: 700 });
+      } else {
+        this.play('synth_thud', { pos, gain: near * 0.95, ref, rate: rand(0.92, 1.04), wet: 0.75, prio: true });
+        this.play('exp2', { pos, gain: near * 0.9, ref, rate: rand(0.88, 1.06), wet: 0.55 });
+      }
+      // debris and rubble: more of it, thrown further and falling for longer, the heavier the charge
+      const n = mega ? 14 : big ? 8 : 5, spread = mega ? 30 : 12;
+      if (d < (mega ? 160 : 60)) for (let i = 0; i < n; i++) this.play(pick(['imp1', 'imp2', 'crack']), { pos: new THREE.Vector3(pos.x + rand(-spread, spread), pos.y + rand(0, 2), pos.z + rand(-spread, spread)), gain: rand(0.16, mega ? 0.7 : 0.5), delay: rand(0.35, mega ? 3.6 : 2.1), rate: rand(0.6, 1.3), ref: 6 });
+    }
+    if (far > 0) this.play(pick(['exp_far0', 'exp_far1', 'exp_far2']), { pos, gain: far * clamp((mega ? 1.35 : big ? 1 : 0.55) * (1 - (d - 90) / 2600), 0.08, 1.35), raw: true, rate: mega ? rand(0.6, 0.72) : rand(0.8, 1), wet: 0.25 });
+    if (mega) this.farBoom(pos, 0.5, 1.1);
   }
   /** Temporary threshold shift from blasts. */
   concuss(k: number) { const c = this.ctx; if (!c || !this.ringG || k < 0.18) return; const now = c.currentTime; if (now - this.lastConcuss < 0.25) return; this.lastConcuss = now; if (k > 0.6 && !this.ring) { const o = this.ring = c.createOscillator(); o.frequency.value = 4150; const o2 = this.ring2 = c.createOscillator(); o2.frequency.value = 6230; o.connect(this.ringG); o2.connect(this.ringG); o.start(); o2.start(); } this.deaf = Math.max(this.deaf, clamp(k * 0.6, 0, 0.65)); }

@@ -179,6 +179,14 @@ export class Effects {
     }
     for (let i = 0; i < Math.round(15 * q * smokeK); i++) this.spawn(i % 2 ? K.Smoke : K.Smoke2, p.x + rand(-0.6, 0.6) * s, p.y + rand(0.2, 1.6) * s, p.z + rand(-0.6, 0.6) * s, rand(-2.4, 2.4) * s, rand(1.5, 6.5) * s, rand(-2.4, 2.4) * s, rand(2.6, 6.5), 1 * s, rand(3.6, 6.8) * s, 0.2, 0.19, 0.18, 0.55, -0.35, 1.9, 0, 1, rand(0.05));
     for (let i = 0; i < 22 * q; i++) { const a = rand(6.28), e = rand(-0.1, 1.4); this.spawn(K.Spark, p.x, p.y + 0.3, p.z, Math.cos(a) * Math.cos(e) * rand(14, 42), Math.sin(e) * rand(8, 32), Math.sin(a) * Math.cos(e) * rand(14, 42), rand(0.2, 0.75), 0.05, 0.02, 9, 4, 1, 1, 9.8, 1.6, 2); }
+    // Heavy ordnance (40-100 kg class): a second, wider dust ring, a rising mushroom stem and a
+    // long-lived plume so a big bomb reads as a different event, not a scaled-up grenade.
+    if (size >= 5.5) {
+      this.spawn(K.Ring, p.x, p.y + 0.6, p.z, 0, 0, 0, 0.42, 2.2 * s, 46 * s, 0.62, 0.58, 0.52, 0.16, 0, 0, 1);
+      for (let i = 0; i < Math.round(30 * q); i++) { const a = rand(6.28), k = rand(0.6, 1.15) * s; this.spawn(K.Dirt, p.x, p.y + 0.2, p.z, Math.cos(a) * k * 26, rand(2, 7) * s, Math.sin(a) * k * 26, rand(2.2, 4.4), 0.7 * s, rand(2.4, 4.2) * s, dr, dg, db, 0.8, 3.2, 1.15, 0, 0.2); }
+      for (let i = 0; i < Math.round(16 * q); i++) { const a = rand(6.28), k = rand(0.3, 1.4) * s; this.spawn(K.Smoke2, p.x + Math.cos(a) * k, p.y + rand(0.6, 3.4) * s, p.z + Math.sin(a) * k, Math.cos(a) * rand(0.5, 3), rand(4.5, 11) * s, Math.sin(a) * rand(0.5, 3), rand(5, 11), 1.5 * s, rand(5, 9) * s, 0.14, 0.13, 0.125, 0.5, -0.12, 0.55, 0, 1, rand(0.05)); }
+      for (let i = 0; i < Math.round(9 * q); i++) this.spawn(K.Fire, p.x + rand(-1.2, 1.2) * s, p.y + rand(0.2, 1.4) * s, p.z + rand(-1.2, 1.2) * s, rand(-9, 9) * s, rand(3, 15) * s, rand(-9, 9) * s, rand(0.5, 1.1), 1.5 * s, rand(3, 6) * s, 7, 3.4, 0.9, 0.9, 0, 3.4, 1);
+    }
     U.uFlB.value.set(p.x, p.y + 1.6, p.z, 34 * s + 16); U.uFlBc.value.setRGB(125, 66, 26).multiplyScalar(s); this.lt2 = 0.07;
   }
   fire(p: THREE.Vector3, s: number) { this.spawn(K.Fire, p.x + rand(-0.6, 0.6) * s, p.y, p.z + rand(-0.6, 0.6) * s, 0, rand(1.2, 2.6), 0, rand(0.35, 0.8), 0.7 * s, 0.25 * s, 4.4, 1.9, 0.45, 0.8, -0.8, 0.5, 1, 0.3); if (Math.random() < 0.55) this.spawn(Math.random() < 0.5 ? K.Smoke : K.Smoke2, p.x + rand(-0.4, 0.4) * s, p.y + 1.1 * s, p.z + rand(-0.4, 0.4) * s, rand(-0.3, 0.3), rand(2.2, 3.8), rand(-0.3, 0.3), rand(5, 10), 0.9 * s, rand(4.5, 7.5) * s, 0.065, 0.062, 0.06, 0.6, -0.1, 0.35, 0, 1); }
