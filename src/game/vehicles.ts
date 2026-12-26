@@ -21,7 +21,23 @@ export class Vehicle implements Target {
   }
   chest(o: THREE.Vector3) { return o.set(this.pos.x, this.pos.y + this.model.size.y * 1.15, this.pos.z); }
   /** Drops the hull onto the ground under its four wheel groups. */
-  settle(k: number) { const L = this.g.w.land, P = this.g.w.phys, s = this.model.size; const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = -fz, rz = fx; const h = (a: number, b: number) => P.floor(this.pos.x + fx * a * s.z + rx * b * s.x, this.pos.z + fz * a * s.z + rz * b * s.x, this.pos.y + 0.4, 1.0, 0.1); void L; const f = (h(0.75, 0.7) + h(0.75, -0.7)) / 2, b = (h(-0.75, 0.7) + h(-0.75, -0.7)) / 2, l = (h(0.5, -0.8) + h(-0.5, -0.8)) / 2, r = (h(0.5, 0.8) + h(-0.5, 0.8)) / 2; this.pos.y = k >= 1 ? (f + b + l + r) / 4 : damp(this.pos.y, (f + b + l + r) / 4, 9, k); const pitch = Math.atan2(f - b, s.z * 1.5) + this.bump, roll = Math.atan2(l - r, s.x * 1.6); q.setFromEuler(new THREE.Euler(clamp(pitch, -0.6, 0.6), this.yaw, -clamp(-roll, -0.5, 0.5) * -1, 'YXZ')); if (k >= 1) this.q.copy(q); else this.q.slerp(q, 1 - Math.exp(-8 * k)); this.root.position.copy(this.pos); this.root.quaternion.copy(this.q); }
+  /** Drops the hull onto the ground under its wheel groups, and into a crater rather than across it. */
+  settle(k: number) {
+    const P = this.g.w.phys, s = this.model.size; const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = -fz, rz = fx;
+    const h = (a: number, b: number) => P.floor(this.pos.x + fx * a * s.z + rx * b * s.x, this.pos.z + fz * a * s.z + rz * b * s.x, this.pos.y + 0.4, 1.0, 0.1);
+    const f = (h(0.75, 0.7) + h(0.75, -0.7)) / 2, b = (h(-0.75, 0.7) + h(-0.75, -0.7)) / 2, l = (h(0.5, -0.8) + h(-0.5, -0.8)) / 2, r = (h(0.5, 0.8) + h(-0.5, 0.8)) / 2;
+    const avg = (f + b + l + r) / 4;
+    // A crater is a bowl: four corner samples brace the hull on the rim and leave it hanging over the
+    // floor. Read the belly too and follow it down. On a slope the belly sits at the corner average, so
+    // only a vehicle straddling a dip, hole or trench actually moves.
+    const belly = Math.min(h(0, 0), h(0.45, 0), h(-0.42, 0), h(0, 0.45), h(0, -0.45));
+    const y = avg + Math.min(0, belly - avg) * 0.85;
+    this.pos.y = k >= 1 ? y : damp(this.pos.y, y, 9, k);
+    const pitch = Math.atan2(f - b, s.z * 1.5) + this.bump, roll = Math.atan2(l - r, s.x * 1.6);
+    q.setFromEuler(new THREE.Euler(clamp(pitch, -0.6, 0.6), this.yaw, -clamp(-roll, -0.5, 0.5) * -1, 'YXZ'));
+    if (k >= 1) this.q.copy(q); else this.q.slerp(q, 1 - Math.exp(-8 * k));
+    this.root.position.copy(this.pos); this.root.quaternion.copy(this.q);
+  }
   /** World-space muzzle and bore direction. */
   bore(p: THREE.Vector3, d: THREE.Vector3) { if (!this.gun) return; this.root.updateMatrixWorld(); d.set(0, 0, -1).transformDirection(this.gun.matrixWorld); p.set(0, 0, -this.model.muzzle).applyMatrix4(this.gun.matrixWorld); }
   aimAt(dir: THREE.Vector3, dt: number) { const d = A.copy(dir).applyQuaternion(q2.copy(this.q).invert()); const ty = Math.atan2(-d.x, -d.z), tp = clamp(Math.asin(clamp(d.y, -1, 1)), -0.1, this.type === 'bmp' ? 0.9 : 0.3); const r = this.type === 'bmp' ? 0.9 : 0.55; const e = wrapPi(ty - this.tyaw); this.tyaw += clamp(e, -r * dt, r * dt); this.gp += clamp(tp - this.gp, -0.4 * dt, 0.4 * dt); return Math.abs(e) + Math.abs(tp - this.gp); }
