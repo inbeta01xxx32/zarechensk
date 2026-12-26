@@ -30,6 +30,8 @@ export interface GunModel { geo: G; mat: THREE.Material | THREE.Material[]; muzz
 export const GUNS: Record<string, GunModel> = {}; export const GUNS_LO: Record<string, G> = {}; export const GUN_MATS_LO: Record<string, THREE.Material | THREE.Material[]> = {};
 /** Carry position / ADS eye distance for the first-person rig; filled per weapon below. */
 export const PLACE = { ak: [0.062, -0.196, -0.40, 0.42], pkm: [0.066, -0.206, -0.42, 0.40], svd: [0.064, -0.200, -0.43, 0.44], rpg: [0.076, -0.120, -0.40, 0.40], pm: [0.066, -0.166, -0.40, 0.40], mosin: [0.062, -0.200, -0.43, 0.44] } as Record<string, number[]>;
+/** Hip-drive cant in radians; the long rifles sit closer to the sight line than the stubbier ones. */
+export const HIP_CANT: Record<string, number> = { ak: 0.18, ak74: 0.18, mosin: 0.18 };
 const place = (k: string, g: Omit<GunModel, 'hip' | 'adsZ'>): GunModel => { const p = PLACE[k] ?? PLACE.ak; return { ...g, hip: new THREE.Vector3(p[0], p[1], p[2]), adsZ: p[3] }; };
 
 const OD = 0x4b4f36;
