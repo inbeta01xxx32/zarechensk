@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadAssets, models, flatten } from './assets';
-import { Land } from './land';
+import { Land, type LandData } from './land';
+import LandWorker from './land.worker?worker&inline';
 import { Phys } from './phys';
 import { Terrain } from './terrain';
 import { Sky, SKIES, type SkyId, type Weather } from './sky';
@@ -17,6 +18,9 @@ export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 export const TIERS: Quality[] = ['low', 'medium', 'high', 'ultra'];
 /** mp: internal pixel budget in megapixels. every: shadow map refresh interval in frames. */
 interface Preset { mp: number; msaa: number; hdr: boolean; shadow: number; sr: number; every: number; soft: boolean; grass: number; gr: number; near: number; ao: boolean; bloom: boolean; far: number; trees: number; parts: number; det: number; wx: number; an: number; bn: number }
+/** Per-phase load timings, printed with console.debug so a slow load can be read off the console. */
+const DEBUG_LOAD = true;
+
 const Q: Record<Quality, Preset> = {
   low: { mp: 0.8, msaa: 0, hdr: false, shadow: 1024, sr: 40, every: 3, soft: false, grass: 6500, gr: 30, near: 46, ao: false, bloom: false, far: 460, trees: 1000, parts: 0.5, det: 0.85, wx: 2500, an: 2, bn: 3 },
   medium: { mp: 1.35, msaa: 2, hdr: false, shadow: 1536, sr: 56, every: 2, soft: false, grass: 13500, gr: 42, near: 66, ao: false, bloom: true, far: 720, trees: 2000, parts: 0.75, det: 1.0, wx: 4000, an: 2, bn: 4 },
@@ -33,11 +37,42 @@ export class World {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFSoftShadowMap; this.gl.shadowMap.autoUpdate = false; this.gl.info.autoReset = false; this.gl.toneMapping = THREE.NoToneMapping; this.post = new Post(this.gl); this.ext = this.gl.getContext().getExtension('EXT_disjoint_timer_query_webgl2') as TimerExt | null;
     addEventListener('resize', () => { if (this.inited) this.resize(); });
   }
+  /**
+   * Terrain in a worker, assets in parallel.
+   *
+   * Generation is 4–10 s of noise on one core and the asset set is 23 MB of models and textures. They do
+   * not depend on each other, so they run at the same time: the worker samples the heightmap while the
+   * browser streams and decodes the assets, and the main thread builds the model set in between. If the
+   * worker cannot start (no module workers, or a single-file build without them) it falls back to the
+   * same code on the main thread.
+   */
+  private landJob(): Promise<LandData> {
+    try {
+      const w = new LandWorker();
+      return new Promise<LandData>((res, rej) => {
+        // a worker that never answers must not hang the load: fall back to the main thread instead
+        const kill = setTimeout(() => { rej(new Error('terrain worker timed out')); w.terminate(); }, 45000);
+        w.onmessage = (e: MessageEvent<LandData>) => { clearTimeout(kill); res(e.data); w.terminate(); };
+        w.onerror = () => { clearTimeout(kill); rej(new Error('terrain worker failed')); w.terminate(); };
+        w.postMessage('go');
+      });
+    } catch (e) { return Promise.reject(e); }
+  }
+
   async init(progress: (f: number, l: string) => void) {
-    await loadAssets((f, l) => progress(f * 0.4, 'Unpacking ' + l.toLowerCase())); progress(0.42, 'Surveying 16 km² of terrain'); await nextFrame(); this.land.generate(); progress(0.54, 'Building settlements'); await nextFrame();
+    const t0 = performance.now();
+    const job = this.landJob().catch(() => { const l = new Land(); l.generate(); return l.data(); });
+    await loadAssets((f, l) => progress(f * 0.4, 'Unpacking ' + l.toLowerCase())); progress(0.42, 'Surveying 16 km² of terrain'); await nextFrame();
     initModels(); initRig(); setAkLo(fx(flatten(models.akm).mat.clone(), { key: 'akm', snow: 0 }));
-    this.build = new Builder(this.land, this.phys); this.build.settle(); await nextFrame(); this.build.finish(); progress(0.66, 'Planting forests'); await nextFrame(); this.sky = new Sky(this.scene, this.gl); this.terrain = new Terrain(this.land, this.gl); this.flora = new Flora(this.land, this.phys, this.gl); this.flora.placePending(); this.flora.bindTerrain(this.terrain.hTex, this.terrain.ctrlTex); this.scene.add(this.terrain.group, this.flora.group, this.build.group, this.fx.group, this.cam);
-    progress(0.74, 'Compiling shaders'); await nextFrame(); this.env('overcast', 'clear', false); this.setQuality('medium'); await this.prewarm(); progress(0.86, 'Calibrating to your graphics hardware'); await nextFrame(); this.auto = this.calibrate(); this.setQuality(this.auto, true); this.inited = true;
+    this.land.adopt(await job);
+    if (DEBUG_LOAD) console.debug(`[load] terrain ready at ${Math.round(performance.now() - t0)} ms`);
+    progress(0.54, 'Building settlements'); await nextFrame();
+    this.build = new Builder(this.land, this.phys); this.build.settle(); await nextFrame(); this.build.finish(); if (DEBUG_LOAD) console.debug(`[load] settlements at ${Math.round(performance.now() - t0)} ms`);
+    progress(0.66, 'Planting forests'); await nextFrame(); this.sky = new Sky(this.scene, this.gl); this.terrain = new Terrain(this.land, this.gl); this.flora = new Flora(this.land, this.phys, this.gl); this.flora.placePending(); this.flora.bindTerrain(this.terrain.hTex, this.terrain.ctrlTex); this.scene.add(this.terrain.group, this.flora.group, this.build.group, this.fx.group, this.cam);
+    if (DEBUG_LOAD) console.debug(`[load] forests at ${Math.round(performance.now() - t0)} ms`);
+    progress(0.74, 'Compiling shaders'); await nextFrame(); this.env('overcast', 'clear', false); this.setQuality('medium'); await this.prewarm(); if (DEBUG_LOAD) console.debug(`[load] shaders compiled at ${Math.round(performance.now() - t0)} ms`);
+    progress(0.86, 'Calibrating to your graphics hardware'); await nextFrame(); this.auto = this.calibrate(); this.setQuality(this.auto, true); this.inited = true;
+    if (DEBUG_LOAD) console.debug(`[load] ready at ${Math.round(performance.now() - t0)} ms`);
   }
   /** Touch every material once so nothing compiles in the middle of a fight. */
   private async prewarm() {
@@ -50,7 +85,7 @@ export class World {
   }
   private sync() { const gl = this.gl.getContext(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); this.gl.resetState(); }
   /** Times real frames of a heavy view on this GPU and picks the richest preset that leaves headroom at 60 Hz. */
-  private calibrate(): Quality { const t = (n: number) => { this.render(0.016, this.cam.position); this.sync(); const a = performance.now(); for (let i = 0; i < n; i++) this.render(0.016, this.cam.position); this.sync(); return (performance.now() - a) / n; }; const first = t(1); if (first > 90) return 'low'; const ms = Math.min(t(4), t(4)); this.gpuMs = ms; return ms < 4.2 ? 'high' : ms < 10.5 ? 'medium' : 'low'; }
+  private calibrate(): Quality { const t = (n: number) => { this.render(0.016, this.cam.position); this.sync(); const a = performance.now(); for (let i = 0; i < n; i++) this.render(0.016, this.cam.position); this.sync(); return (performance.now() - a) / n; }; const first = t(1); if (first > 90) return 'low'; const ms = t(4); this.gpuMs = ms; return ms < 4.2 ? 'high' : ms < 10.5 ? 'medium' : 'low'; }
 
   env(id: SkyId, w: Weather, winter: boolean) {
     this.sky.set(id, w, winter); const l = id === 'night' ? 0.05 : id === 'dusk' ? 0.6 : 1; const lit = (id === 'dusk' ? [0.95, 0.68, 0.5] : id === 'night' ? [0.03, 0.035, 0.05] : id === 'day' ? [1.25, 1.2, 1.1] : [0.85, 0.86, 0.88]) as [number, number, number]; (this.fx.mat.uniforms.uLit.value as THREE.Color).setRGB(...lit); this.fx.setWeather(w === 'rain' ? 'rain' : w === 'snow' ? 'snow' : 'none', l); this.post.u.ex.value = SKIES[id].exp * this.exposure; U.uWind.value = w === 'rain' ? 2 : w === 'snow' ? 1.4 : 1; this.reach();

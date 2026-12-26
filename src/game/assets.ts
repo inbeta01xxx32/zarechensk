@@ -28,8 +28,11 @@ export async function loadAssets(progress: (f: number, label: string) => void) {
     if (n === 'foliage') { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
     tex[n] = t; tick('Textures');
   }));
+  // Start every model fetch at once (14 MB across twenty files) and parse each one as it lands, so the
+  // parses overlap the downloads instead of queueing behind them one file at a time.
   const L = new GLTFLoader();
-  for (const n of mn) { const b = await loadBuffer(MODELS[n]); models[n] = (await L.parseAsync(b, '')).scene; tick('Models'); }
+  const buffers = new Map(mn.map(n => [n, loadBuffer(MODELS[n])] as const));
+  for (const n of mn) { const b = await buffers.get(n)!; models[n] = (await L.parseAsync(b, '')).scene; tick('Models'); }
 }
 
 /** Collapse a glTF scene into a single geometry in metres (props are single material). */

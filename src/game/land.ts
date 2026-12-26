@@ -35,6 +35,12 @@ export const ROADS: Road[] = [
 export const riverX = (z: number) => 212 + Math.sin(z * 0.0021 + 0.19) * 170 + Math.sin(z * 0.0056 + 0.52) * 55;
 
 type Seg = [number, number, number, number]; // trench segments
+/** Everything `generate()` produces, in a form that survives `postMessage` (typed arrays are transferred). */
+export interface LandData {
+  base: Float32Array; ctrl: Uint8Array;
+  trenches: Seg[]; trenchLines: [number, number][][]; craters: number[];
+}
+
 export class Land {
   base = new Float32Array(HN * HN);
   /** r asphalt, g mud/dirt, b forest floor, a ploughed */
@@ -43,6 +49,33 @@ export class Land {
   private tCells: (number[] | undefined)[] = new Array(CG * CG);
   craters: number[] = []; // x,z,r,d
   private cCells: (number[] | undefined)[] = new Array(CG * CG);
+
+  /** Everything generation produced, ready to hand to another thread. */
+  data(): LandData { return { base: this.base, ctrl: this.ctrl, trenches: this.trenches, trenchLines: this.trenchLines, craters: this.craters }; }
+
+  /**
+   * Take a terrain generated elsewhere (see `land.worker.ts`) and rebuild the two lookup tables that
+   * `generate()` fills in passing: the trench cells and the crater cells. Both are pure functions of the
+   * segment and crater lists, so nothing is lost by handing over only the geometry.
+   */
+  adopt(d: LandData) {
+    this.base = d.base as typeof this.base; this.ctrl = d.ctrl as typeof this.ctrl;   // transferred buffers, not copied
+    this.trenches = d.trenches; this.trenchLines = d.trenchLines; this.craters = d.craters;
+    this.tCells = new Array(CG * CG) as (number[] | undefined)[];
+    this.cCells = new Array(CG * CG) as (number[] | undefined)[];
+    for (let id = 0; id < this.trenches.length; id++) {
+      const t = this.trenches[id], m = 4;
+      for (let cz = this.cell(Math.min(t[1], t[3]) - m); cz <= this.cell(Math.max(t[1], t[3]) + m); cz++)
+        for (let cx = this.cell(Math.min(t[0], t[2]) - m); cx <= this.cell(Math.max(t[0], t[2]) + m); cx++)
+          (this.tCells[cz * CG + cx] ??= []).push(id);
+    }
+    for (let id = 0; id < this.craters.length; id += 4) {
+      const x = this.craters[id], z = this.craters[id + 1], R = this.craters[id + 2] * 1.7;
+      for (let cz = this.cell(z - R); cz <= this.cell(z + R); cz++)
+        for (let cx = this.cell(x - R); cx <= this.cell(x + R); cx++)
+          (this.cCells[cz * CG + cx] ??= []).push(id);
+    }
+  }
 
   generate() {
     const N4 = 1025, h4 = new Float32Array(N4 * N4);
