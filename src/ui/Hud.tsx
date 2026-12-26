@@ -25,7 +25,6 @@ export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
     {h.hit > 0 && <div className={'hitmark ' + (h.hitKill ? 'kill' : '')}><i /><i /><i /><i /></div>}
     {h.nukeT > 0 && <div className="nuke-count"><b>NUCLEAR RELEASE</b><span>{Math.max(0, h.nukeT).toFixed(1)}</span><small>SECONDS · ALL UNITS INSIDE THE RING ARE BREAKING CONTACT</small></div>}
     {!(h.nukeT > 0) && h.inbound > 0 && <div className="nuke-count"><b>{h.inboundKind === 'icbm' ? 'BALLISTIC IMPACT' : 'CRUISE IMPACT'}</b><span>{Math.max(0, Math.ceil(h.inboundEta))}</span><small>SECONDS · {h.inbound} INBOUND</small></div>}
-    {h.net && h.net.players > 1 && <div className="net-pill mono"><i />{h.net.role === 'host' ? 'HOST' : 'CLIENT'} · {h.net.players} ONLINE · {h.net.ping} MS{h.net.role === 'client' ? ` · ${h.net.lag} MS BEHIND` : ''}</div>}
     {h.nukeMark && <Mark m={h.nukeMark} cls="marked nuke-mark"><strong>NUCLEAR AIM POINT</strong></Mark>}
     {h.nukeArm && !(h.nukeT > 0) && <div className="nuke-armed"><b>{STRIKE[h.strikeMode as keyof typeof STRIKE].short} ARMED</b><span><Key>M</Key> MAP · PLACE AIM POINT</span></div>}
     <div className="messages">{h.messages.map((m: any, i: number) => <div key={i} className={'msg ' + m.kind} style={{ opacity: Math.min(1, m.t) }}>{m.text}</div>)}</div>

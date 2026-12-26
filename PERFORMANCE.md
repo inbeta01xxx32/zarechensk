@@ -1,9 +1,8 @@
 # Performance
 
 The game is GPU-bound. Almost every millisecond of frame time is spent drawing: shadows, grass, post
-processing and the number of pixels on screen. The simulation — soldiers, ballistics, AI, physics and, in
-multiplayer, the replication layer — is a rounding error next to that (`npm run bench:net`: 0.06 ms at 48
-entities, 0.21 ms at 330).
+processing and the number of pixels on screen. The simulation — soldiers, ballistics, AI, physics — is a
+rounding error next to that.
 
 ## What changed after the "even the menu is laggy" report
 
@@ -22,10 +21,10 @@ entities, 0.21 ms at 330).
    * **QUALITY** — `low` if you are on integrated graphics. `AUTO` re-measures and can be trusted.
    * **RENDER RESOLUTION** — the cheapest lever there is. 75 % is close to invisible; 50 % is a big win.
    * **DYNAMIC RESOLUTION** — leave on. It trims pixels when frame time rises and gives them back when it falls. Geometry and simulation are untouched.
-3. Close other tabs, and do not run two copies of the game in one browser: each window renders the whole
-   battle, so a second window halves both frame rates.
+3. Close other tabs and do not run two copies of the game at once: each window renders a whole battle, so a
+   second window halves the frame rate of both.
 4. A 60 Hz display only needs 16.7 ms per frame. If the tag reads 30 FPS / 33 ms, the renderer is the
-   bottleneck, not the network — see `MULTIPLAYER.md` for the network readout.
+   bottleneck. There is nothing else in the loop: the game is single-player only.
 
 ## Build shapes
 

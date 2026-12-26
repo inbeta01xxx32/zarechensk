@@ -16,8 +16,6 @@ import { poi, POIS, ROADS } from './land';
 import { clamp, gauss, lerp, pick, rand, smooth, V } from './util';
 import { Mission, MISSIONS, type Spawn } from './missions';
 import { readLoadout, saveLoadout, type Loadout } from './loadout';
-import type { Net } from '../net/net';
-import type { Ev } from '../net/proto';
 import { Bomber } from './bomber';
 
 class Input {
@@ -72,9 +70,6 @@ export class Game {
   private shared: ({ p: THREE.Vector3; t: number } | null)[] = [null, null]; private smokes: { p: THREE.Vector3; t: number; k: number }[] = []; private fires: { p: THREE.Vector3; t: number; s: number }[] = [];
   // ── strategic strike
   nukeArm = false; nukePoint: THREE.Vector3 | null = null; nukeT = -1; nukeCd = 0; nukeFlash = 0; panic = 0; strikeMode: StrikeMode = 'nuke'; strikes: Missile[] = []; bombers: Bomber[] = []; shot = 0; private nukeBeep = 0; private warBed = 1; private nukeCloud: { p: THREE.Vector3; t: number } | null = null; private nukeColT = 0;
-  /** Peer-to-peer session, or null for a local battle. */
-  net: Net | null = null;
-  get isClient() { return this.net?.role === 'client'; }
   marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
   constructor(public w: World) {
     this.input = new Input(w.gl.domElement); this.player = new Player(this); this.player.init(); this.bul = new Ballistics(this); this.projs = new Projectiles(this); w.scene.add(this.supplyGroup);
@@ -89,9 +84,8 @@ export class Game {
 
   start(cfg: GameConfig) {
     this.audio.kick(); this.resetWorld(); clearTimeout(this.endT); this.endT = undefined; this.deathT = 0; this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, start: performance.now() }; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
-    if (cfg.mode === 'campaign' && !this.isClient) { const d = MISSIONS.find(m => m.id === cfg.mission) ?? MISSIONS[0]; this.availableDrones = d.drones; this.mission = new Mission(this, d, this.checkpoint); this.player.place(d.start[0], d.start[1], d.yaw); for (const s of d.spawn) this.spawn(s); for (let i = 0; i < this.checkpoint; i++) for (const s of d.phases[i].spawns ?? []) this.spawn(s); this.mission.start(); }
-    else if (!this.isClient) { this.mission = null; this.availableDrones = ['fpv', 'fiber', 'recon', 'bomber']; const p = poi('west'); this.player.place(p.x - 25, p.z - 80, -1.57); this.startSandbox(); }
-    else { this.mission = null; this.availableDrones = ['fpv', 'fiber', 'recon', 'bomber']; const p = poi('west'); this.player.place(p.x - 25, p.z - 80, -1.57); }
+    if (cfg.mode === 'campaign') { const d = MISSIONS.find(m => m.id === cfg.mission) ?? MISSIONS[0]; this.availableDrones = d.drones; this.mission = new Mission(this, d, this.checkpoint); this.player.place(d.start[0], d.start[1], d.yaw); for (const s of d.spawn) this.spawn(s); for (let i = 0; i < this.checkpoint; i++) for (const s of d.phases[i].spawns ?? []) this.spawn(s); this.mission.start(); }
+    else { this.mission = null; this.availableDrones = ['fpv', 'fiber', 'recon', 'bomber']; const p = poi('west'); this.player.place(p.x - 25, p.z - 80, -1.57); this.startSandbox(); }
     this.buildCover(); this.makeMap(); this.running = true; this.paused = false; this.last = performance.now(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.frame); this.msg(cfg.mode === 'sandbox' ? 'FREE BATTLE · 16 km² · F6 sandbox tools · M map (click to redeploy)' : 'Mission started', 'info', 7);
   }
   resetWorld() {
@@ -166,7 +160,6 @@ export class Game {
 
   // ───────────────────────────── damage and effects
   explode(p: THREE.Vector3, size: number, _f: 0 | 1, who: Target | null, noFx = false) {
-    if (size >= 2.4) this.net?.pushEvent({ k: 'boom', x: p.x, y: p.y, z: p.z, s: size });
     const ground = p.y - this.w.land.h(p.x, p.z) < 1.4; const crater = ground && size >= 0.5; if (!noFx) { this.w.fx.blast(p, size, ground); this.audio.explosion(p, size); }
     // Lethal radius must keep growing with the charge: the old curve flattened (and even shrank) above
     // size 3, so a 100 kg bomb killed less ground than a hand grenade.
@@ -308,7 +301,6 @@ export class Game {
     this.warBed = this.audio.war; this.panic = Math.max(this.panic, this.nukeT + 20); this.audio.war = 0;
     this.radio(seconds > 2 ? `Nuclear release authorised. Impact in ${Math.round(seconds)} seconds. Every unit inside the ring is breaking contact.` : 'Nuclear release authorised. Impact imminent.');
     this.mission?.event('nuke', 'release');
-    if (!this.isClient) this.net?.pushEvent({ k: 'nuke', x: this.nukePoint.x, z: this.nukePoint.z, t: this.nukeT });
   }
   nukeNow() { this.startNuke(4); }
   abortNuke() {
@@ -321,11 +313,6 @@ export class Game {
    */
   launchStrike() {
     const p = this.nukePoint; if (!p) { this.msg('Place the aim point on the map first', 'warn', 3); return; }
-    if (this.isClient) {
-      this.net?.pushEvent({ k: 'strike', mode: this.strikeMode, x: p.x, z: p.z });
-      this.msg(`${STRIKE[this.strikeMode].label} requested`, 'info', 3);
-      this.nukeArm = false; this.nukePoint = null; return;
-    }
     if (this.strikeMode !== 'nuke' && this.strikes.length > 20) { this.msg('Airspace saturated · wait for impact', 'warn', 3); return; }
     if (this.strikeMode === 'nuke') { this.nukeNow(); return; }
     if (this.strikeMode === 'icbm') this.launchICBM(p);
@@ -341,7 +328,6 @@ export class Game {
       const t = V(p.x + Math.cos(a) * spread, 0, p.z + Math.sin(a) * spread); t.y = this.w.land.h(t.x, t.z);
       const from = V(t.x + rand(-300, 300), t.y + rand(1500, 1900), t.z + rand(-300, 300));
       this.strikes.push(new Missile(this, 'icbm', t, from, rand(235, 290), 16));
-      this.net?.pushEvent({ k: 'msl', kind: 'icbm', x: from.x, y: from.y, z: from.z, tx: t.x, ty: t.y, tz: t.z, sp: 260, sz: 16 });
     }
     this.nukeArm = false; this.nukePoint = null;
     this.radio(`Ballistic release confirmed. ${n} re-entry vehicles on the aim point. Impact in under ten seconds.`);
@@ -357,7 +343,6 @@ export class Game {
       const back = 2400 + i * 260, start = V(t.x + Math.cos(a + 2.2) * back, 0, t.z + Math.sin(a + 2.2) * back);
       start.y = this.w.land.h(start.x, start.z) + rand(70, 130);
       this.strikes.push(new Missile(this, 'cruise', t, start, 235, 11));
-      this.net?.pushEvent({ k: 'msl', kind: 'cruise', x: start.x, y: start.y, z: start.z, tx: t.x, ty: t.y, tz: t.z, sp: 235, sz: 11 });
     }
     this.nukeArm = false; this.nukePoint = null;
     this.radio('Cruise salvo away. Four missiles inbound, terrain-following. Impact in under twenty seconds.');
@@ -370,7 +355,6 @@ export class Game {
     const from = V(p.x + Math.cos(a) * back, this.w.land.h(p.x + Math.cos(a) * back, p.z + Math.sin(a) * back) + 120, p.z + Math.sin(a) * back);
     const to = V(p.x, this.w.land.h(p.x, p.z), p.z);
     this.strikes.push(new Missile(this, 'cruise', to, from, 330, 18));
-    this.net?.pushEvent({ k: 'msl', kind: 'cruise', x: from.x, y: from.y, z: from.z, tx: to.x, ty: to.y, tz: to.z, sp: 330, sz: 18 });
     this.radio('Precision missile away. One round, one coordinate. Impact in seven seconds.');
     this.audio.play('launch', { bus: 'ui', gain: 0.45, rate: 0.85 });
     this.mission?.event('nuke', 'missile');
@@ -381,7 +365,6 @@ export class Game {
     const to = V(p.x, this.w.land.h(p.x, p.z), p.z);
     const from = V(p.x + Math.cos(a) * back, to.y + alt, p.z + Math.sin(a) * back);
     this.bombers.push(new Bomber(this, to, from, 185, alt, true));
-    this.net?.pushEvent({ k: 'bomber', x: from.x, y: from.y, z: from.z, tx: to.x, ty: to.y, tz: to.z, sp: 185, nk: 1 });
     this.radio('Bomber airborne, cleared hot. One weapon, nuclear, on the aim point. Aircraft will run in from the east.');
     this.mission?.event('nuke', 'bomber');
   }
@@ -396,62 +379,6 @@ export class Game {
   get ceasefire() { return this.panic > 0; }
   /** Fires are public so ordnance can seed them. */
   addFire(p: THREE.Vector3, t: number, s: number) { this.fires.push({ p: p.clone(), t, s }); }
-
-  // ───────────────────────────── peer-to-peer
-  /** Remove a replicated body and its meshes when the host stops sending it. */
-  dropSoldier(s: Soldier) {
-    const i = this.soldiers.indexOf(s); if (i >= 0) this.soldiers.splice(i, 1);
-    this.w.scene.remove(s.rig.mesh); this.w.scene.remove(s.rig.gun);
-  }
-  /** What the host's snapshot says about my own body: it owns my health, I own my feet. */
-  applyNetSelf(r: { hp: number; alive: number }) {
-    const p = this.player;
-    if (+r.hp < p.hp) { p.hp = +r.hp; p.hurtT = 0.4; if (p.hp <= 0 && p.alive) this.playerDied(null, 'killed in action'); }
-    if (!+r.alive && p.alive) this.playerDied(null, 'killed in action');
-  }
-  netSay(text: string) { this.msg(text, 'radio', 4); }
-  /** A round fired by another peer: a tracer down the line and the report at the muzzle. */
-  netEchoShot(ev: Extract<Ev, { k: 'shot' }>) {
-    const p = V(ev.x, ev.y, ev.z), d = V(ev.dx, ev.dy, ev.dz).normalize();
-    this.w.fx.spawn(3, p.x + d.x * 0.3, p.y + d.y * 0.3, p.z + d.z * 0.3, d.x * 120, d.y * 120, d.z * 120, 0.055, 0.05, 0.02, 7, 4.4, 2, 0.85, 0, 0, 1);
-    this.audio.play(ev.g || 'ak0', { pos: p, gain: 0.62, rate: rand(0.94, 1.06) });
-  }
-  /** Host: a client asked for a special weapon. Run it here, the events go back out on their own. */
-  netCallStrike(mode: string, x: number, z: number) {
-    if (this.isClient) return;
-    this.strikeMode = (mode in STRIKE ? mode : 'nuke') as StrikeMode;
-    this.nukeArm = true;
-    this.nukePoint = V(x, this.w.land.h(x, z), z);
-    this.launchStrike();
-  }
-  /** A replicated event from the host: draw it, never simulate it. */
-  netEvent(ev: Ev) {
-    switch (ev.k) {
-      case 'boom': this.explode(V(ev.x, ev.y, ev.z), ev.s, 0, null); break;
-      case 'nukefx': this.nukeFxAt(V(ev.x, 0, ev.z)); break;
-      case 'nuke': {
-        this.nukePoint = V(ev.x, this.w.land.h(ev.x, ev.z), ev.z);
-        this.nukeT = Math.max(0.5, +ev.t); this.nukeBeep = 99;
-        this.panic = Math.max(this.panic, this.nukeT + 20); this.audio.war = 0;
-        this.msg('NUCLEAR RELEASE CONFIRMED · take cover', 'warn', 5);
-        break;
-      }
-      case 'msl': {
-        const from = V(ev.x, ev.y, ev.z), to = V(ev.tx, ev.ty, ev.tz);
-        this.strikes.push(new Missile(this, (ev.kind === 'icbm' ? 'icbm' : 'cruise'), to, from, +ev.sp, +ev.sz, true));
-        break;
-      }
-      case 'bomber': {
-        const from = V(ev.x, ev.y, ev.z), to = V(ev.tx, ev.ty, ev.tz);
-        this.bombers.push(new Bomber(this, to, from, +ev.sp, Math.max(120, from.y - to.y), +ev.nk === 1, true));
-        this.msg('BOMBER INBOUND · weapon release imminent', 'warn', 5);
-        break;
-      }
-      case 'shot': this.netEchoShot(ev); break;
-      case 'say': this.msg(`${ev.who}: ${ev.text}`, 'info', 5); break;
-      default: break;
-    }
-  }
 
   /** Save the current frame as a PNG into the browser's download folder. */
   screenshot() { this.shot = 1; }
@@ -513,7 +440,6 @@ export class Game {
     const p = this.nukePoint; if (!p) return;
     p.y = this.w.land.h(p.x, p.z);
     this.nukeT = -1; this.nukeArm = false; this.nukePoint = null; this.nukeCd = NUKE.cd;
-    this.net?.pushEvent({ k: 'nukefx', x: p.x, z: p.z });
     this.nukeFxAt(p);
     this.nukeBlast(p);
     this.stats.score += 500; this.msg('NUCLEAR DETONATION · grid ' + this.gridRef(p), 'warn', 9);
@@ -628,9 +554,9 @@ export class Game {
     this.w.render(this.paused ? 0 : dt, this.player.pos); if (this.shot) this.capture(); this.w.govern(performance.now() - t0); this.hudT -= dt; if (this.hudT <= 0) { this.hudT = 0.085; this.updateHud(); this.onHud?.(); }
   };
   private update(dt: number) {
-    this.time += dt; this.net?.clientStep(); const I = this.input; this.artyCd = Math.max(0, this.artyCd - dt); this.shakeV *= Math.exp(-dt * 7); this.hitT = Math.max(0, this.hitT - dt);
+    this.time += dt; const I = this.input; this.artyCd = Math.max(0, this.artyCd - dt); this.shakeV *= Math.exp(-dt * 7); this.hitT = Math.max(0, this.hitT - dt);
     // nuclear release: countdown, the flash bloom, the ceasefire, and the smoke column afterwards
-    if (this.nukeT > 0) { this.nukeT -= dt; const sec = Math.ceil(this.nukeT); if (sec <= 10 && sec !== this.nukeBeep) { this.nukeBeep = sec; if (sec > 0) this.audio.play(sec % 2 ? 'synth_tick' : 'synth_tock', { bus: 'ui', gain: sec <= 3 ? 0.85 : 0.62 }); } if (this.nukeT <= 0) { if (this.isClient) this.nukeT = -1; else this.detonateNuke(); } }
+    if (this.nukeT > 0) { this.nukeT -= dt; const sec = Math.ceil(this.nukeT); if (sec <= 10 && sec !== this.nukeBeep) { this.nukeBeep = sec; if (sec > 0) this.audio.play(sec % 2 ? 'synth_tick' : 'synth_tock', { bus: 'ui', gain: sec <= 3 ? 0.85 : 0.62 }); } if (this.nukeT <= 0) this.detonateNuke(); }
     if (this.nukeCd > 0) this.nukeCd = Math.max(0, this.nukeCd - dt);
     if (this.panic > 0) { this.panic = Math.max(0, this.panic - dt); if (this.panic === 0) this.audio.war = this.warBed; }
     for (const m of [...this.strikes]) m.update(dt); this.strikes = this.strikes.filter(m => m.alive);
@@ -671,8 +597,7 @@ export class Game {
     for (const s of this.structs) { s.update(dt); s.cull(this.w.cam.position); }
     if (this.piloting) { const d = this.piloting; d.camera(this.w.cam); this.w.cam.fov = d.type === 'recon' || d.type === 'bomber' ? 62 / d.zoom : DRONE[d.type].fov; this.w.cam.updateProjectionMatrix(); this.w.post.u.sig.value = d.sig; }
     this.cullT -= dt; if (this.cullT < 0) { this.cullT = 0.5; this.audio.bed('amb_wind', this.w.sky.weather === 'rain' ? 0.12 : 0.24); this.audio.bed('amb_rain', this.w.sky.weather === 'rain' ? 0.5 : 0); this.audio.bed('amb_field', this.w.sky.weather === 'clear' ? 0.08 : 0); this.audio.bed('amb_battle', this.cfg.mode === 'sandbox' ? 0.1 : 0.14); this.audio.bed('amb_fire', this.night ? 0.04 : 0.06); }
-    this.net?.tick(dt);
-    if (!this.isClient) { this.mission?.update(dt); if (!this.mission) this.sandboxUpdate(dt); } this.audio.listen(this.w.cam, dt); this.input.flush(); this.tick++;
+    this.mission?.update(dt); if (!this.mission) this.sandboxUpdate(dt); this.audio.listen(this.w.cam, dt); this.input.flush(); this.tick++;
   }
   tick = 0; private nearBuf: Soldier[] = [];
   private pilotInput(dt: number) {
@@ -704,7 +629,6 @@ export class Game {
       mah: Math.round(Math.min(1, this.piloting.flightTime / 120) * 1800 * (0.55 + this.piloting.vel.length() / DRONE[this.piloting.type].max * 0.6)),
       cellV: this.piloting.voltage / 4, name: DRONE[this.piloting.type].name, sig: this.piloting.sig, batt: this.piloting.batt, alt: Math.max(0, this.piloting.pos.y - this.w.land.h(this.piloting.pos.x, this.piloting.pos.z)), speed: this.piloting.vel.length(), drops: this.piloting.drops, zoom: this.piloting.zoom, acro: this.piloting.acro, thermal: this.piloting.thermal, jam: this.piloting.jam, lost: this.piloting.sig < 0.12, fiber: this.piloting.type === 'fiber', fall: this.piloting.batt <= 0, voltage: this.piloting.voltage, rssi: this.piloting.rssi, lq: this.piloting.lq, flightTime: this.piloting.flightTime, distOp: this.piloting.distOp, vs: this.piloting.vs, camBay: CAMERAS[this.piloting.camBay].short, cameraName: CAMERAS[this.piloting.camBay].name, hasThermal: CAMERAS[this.piloting.camBay].thermal, massK: this.piloting.massK, payloadMass: PAYLOADS[this.piloting.payload].mass, payload: PAYLOADS[this.piloting.payload].name, payloadShort: PAYLOADS[this.piloting.payload].short, payloadCount: this.infinite ? PAYLOADS[this.piloting.payload].count : this.piloting.payloadCount, payloadKind: PAYLOADS[this.piloting.payload].kind } : null,
       droneCfg: this.droneCfg,
-      net: this.net ? { role: this.net.role, status: this.net.status, players: this.net.players.size, ping: Math.round(this.net.ping * 1000), lag: Math.round(this.net.lag * 1000), text: this.net.statusText() } : null,
       perf: { fps: Math.round(this.w.fps()), ms: Math.round(this.w.frameMs * 10) / 10 },
       res: [this.w.post.w, this.w.post.h], arty: this.artyCd, audio: this.audio.status(), deathWhy: this.deathWhy, nvg: this.nvg, god: this.god, interact: this.interactHint, mode: this.cfg.mode, checkpoint: this.checkpoint, mission: m?.def.name, phase: m ? m.index + 1 : 0, phases: m?.def.phases.length,
       // strategic strike state for the map panel and the countdown banner
