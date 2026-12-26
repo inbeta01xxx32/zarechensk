@@ -5,7 +5,7 @@ import trooperJson from '../assets/models/trooper.json';
 
 const g = <T,>(m: Record<string, unknown>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k.split('/').pop()!.replace(/\.\w+$/, ''), v])) as Record<string, T>;
 export const AUDIO = g<string>(import.meta.glob('../assets/audio/*.mp3', { eager: true, query: '?url', import: 'default' }));
-const TEX = g<string>(import.meta.glob('../assets/tex/*.webp', { eager: true, query: '?url', import: 'default' }));
+const TEX = g<string>({ ...import.meta.glob('../assets/tex/*.webp', { eager: true, query: '?url', import: 'default' }), ...import.meta.glob('../assets/tex/weapons_atlas_*.jpg', { eager: true, query: '?url', import: 'default' }) });
 const MODELS = g<string>(import.meta.glob('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' }));
 
 export const tex: Record<string, THREE.Texture> = {};
@@ -51,39 +51,6 @@ export function flatten(root: THREE.Object3D): { geo: THREE.BufferGeometry; mat:
   });
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); if (colors) geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); geo.setIndex(I);
   return { geo, mat };
-}
-
-/**
- * Collapse a glTF scene into one geometry but keep a group per *mesh*, returning the mesh names in group
- * order. Multi-part guns (body / bolt / magazine / scope) arrive as separate meshes that share a single
- * material in the source file, so grouping by material would merge them; this keeps them apart so each
- * part can be given its own steel.
- */
-export function flattenParts(root: THREE.Object3D): { geo: THREE.BufferGeometry; names: string[] } {
-  root.updateMatrixWorld(true);
-  const P: number[] = [], N: number[] = [], T: number[] = [], I: number[] = [], names: string[] = [];
-  const v = new THREE.Vector3(), nm = new THREE.Matrix3(); const groups: [number, number, string][] = [];
-  root.traverse(o => {
-    const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return;
-    const G = m.geometry; nm.getNormalMatrix(m.matrixWorld); const base = P.length / 3;
-    const p = G.attributes.position, n = G.attributes.normal, u = G.attributes.uv;
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); P.push(v.x, v.y, v.z);
-      if (n) { v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); N.push(v.x, v.y, v.z); } else N.push(0, 1, 0);
-      T.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0);
-    }
-    const ix = G.index, count = ix ? ix.count : p.count;
-    for (let i = 0; i < count; i++) I.push(base + (ix ? ix.getX(i) : i));
-    const name = o.name || m.name || `part${groups.length}`;
-    groups.push([base, count, name]); names.push(name);
-  });
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2));
-  geo.setIndex(I);
-  groups.forEach(([start, count], i) => geo.addGroup(start, count, i));  // group order == material order
-  return { geo, names };
 }
 
 /** Preserve separate material slots when a real asset has, for example, wood and several kinds of steel. */
