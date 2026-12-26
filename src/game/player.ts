@@ -11,7 +11,7 @@ import type { Vehicle } from './vehicles';
 import { clamp, damp, gauss, lerp, noise, rand, smooth, V } from './util';
 
 const X = V(1, 0, 0), Y = V(0, 1, 0), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion(), m1 = new THREE.Matrix4(), t1 = V(), t2 = V(), t3 = V(), t4 = V(), t5 = V();
-interface Arm { up: THREE.Bone; fo: THREE.Bone; ha: THREE.Bone; sh: THREE.Vector3; ru: THREE.Quaternion; rf: THREE.Quaternion; rh: THREE.Quaternion; pq: THREE.Quaternion; la: number; lb: number; side: number; fing: { b: THREE.Bone; q: THREE.Quaternion; ax: THREE.Vector3; k: number }[] }
+interface Arm { up: THREE.Bone; fo: THREE.Bone; ha: THREE.Bone; sh: THREE.Vector3; p0: THREE.Vector3; pm: THREE.Matrix3; ru: THREE.Quaternion; rf: THREE.Quaternion; rh: THREE.Quaternion; pq: THREE.Quaternion; la: number; lb: number; side: number; fing: { b: THREE.Bone; q: THREE.Quaternion; ax: THREE.Vector3; k: number }[] }
 
 /** First-person arms: a real skinned mesh solved with IK onto whichever weapon is held. */
 class ViewModel {
@@ -30,7 +30,9 @@ class ViewModel {
           const ax = dir.cross(PALM).normalize().applyQuaternion(w.q.clone().invert()).normalize();
           fing.push({ b, q: b.quaternion.clone(), ax, k: F === 'Thumb' ? 0.55 : i === 0 ? 0.85 : i === 1 ? 1.0 : 0.62 });
         }
-      } this.arms.push({ up, fo, ha, sh: u.p, ru: u.q, rf: f.q, rh: h.q, pq: p.q, la: u.p.distanceTo(f.p), lb: f.p.distanceTo(h.p), side, fing }); }
+      } // the bone lives in the rig's own (centimetre) space, so shoulder slides need the parent's inverse 3x3
+      const pm = new THREE.Matrix3().setFromMatrix4(inv.clone().multiply(up.parent!.matrixWorld)).invert();
+      this.arms.push({ up, fo, ha, sh: u.p, p0: up.position.clone(), pm, ru: u.q, rf: f.q, rh: h.q, pq: p.q, la: u.p.distanceTo(f.p), lb: f.p.distanceTo(h.p), side, fing }); }
     this.set('ak');
   }
   set(id: GunId) { this.id = id; const g = GUNS[id]; this.gun.geometry = g.geo; this.gun.material = g.mat; this.rocket.visible = id === 'rpg'; if (g.mag) { this.rocket.geometry = g.mag.geo; this.rocket.material = g.mag.mat ?? g.mat; } this.customize(); this.draw = 1; }
@@ -43,7 +45,12 @@ class ViewModel {
   }
   /** F: finger direction, P: palm normal, W: wrist position, all in camera space. */
   private solve(a: Arm, W: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3, pole: THREE.Vector3, curl: number, trig = 0) {
-    const d = t1.copy(W).sub(a.sh); let D = d.length(); const mx = (a.la + a.lb) * 0.985; const base = t4.copy(a.sh); if (D > mx) { base.addScaledVector(d, (D - mx) / D); D = mx; } d.normalize();
+    const d = t1.copy(W).sub(a.sh); let D = d.length(); const mx = (a.la + a.lb) * 0.985; const base = t4.copy(a.sh); const reach = D > mx ? (D - mx) / D : 0;
+    // Closed weapon carries put the grip and handguard beyond these stub arms, so the shoulder has to
+    // slide forward. The old code only used the shifted shoulder for the elbow maths and left the bone
+    // in place, which dropped the hand 0.3 m behind the gun. Move the actual shoulder bone with it.
+    if (reach > 0) { base.addScaledVector(d, reach); D = mx; a.up.position.copy(a.p0).add(t5.copy(d).multiplyScalar(reach).applyMatrix3(a.pm)); } else a.up.position.copy(a.p0);
+    d.normalize();
     const ca = clamp((a.la ** 2 + D * D - a.lb ** 2) / (2 * a.la * D), -1, 1), sa = Math.sqrt(1 - ca * ca);
     const pl = t2.copy(pole).addScaledVector(d, -pole.dot(d)).normalize();
     const el = t3.copy(base).addScaledVector(d, a.la * ca).addScaledVector(pl, a.la * sa);
@@ -74,13 +81,17 @@ class ViewModel {
     // Hip carry is a low ready: the stock of these scans sits right at the eye, so a level weapon
     // foreshortens into a vertical rake. Cant the muzzle down and in, then straighten onto the sights.
     const hk = 1 - e;
-    this.gun.rotation.set(this.rise + run * -0.42 - this.draw * 0.8 + this.tilt * 0.75 + rs * 0.42 + this.look.y * 0.5 + sy * 0.7 * (1 - a * 0.7) - 0.125 * hk, run * 0.95 + this.look.x * 0.9 + sx * 0.7 * (1 - a * 0.7) + rs * 0.12 + 0.05 * hk, this.roll + run * 0.25 - rs * 0.42 + bx * 1.4 - p.lean * 0.06 - 0.05 * hk, 'YXZ'); this.gun.updateMatrix(); this.rocket.position.copy(this.gun.position); this.rocket.quaternion.copy(this.gun.quaternion); this.rocket.visible = this.id === 'rpg' && (p.mag > 0 || rl > 0.62);
+    this.gun.rotation.set(this.rise + run * -0.42 - this.draw * 0.8 + this.tilt * 0.75 + rs * 0.42 + this.look.y * 0.5 + sy * 0.7 * (1 - a * 0.7) - 0.30 * hk, run * 0.95 + this.look.x * 0.9 + sx * 0.7 * (1 - a * 0.7) + rs * 0.12 + 0.028 * hk, this.roll + run * 0.25 - rs * 0.42 + bx * 1.4 - p.lean * 0.06 - 0.02 * hk, 'YXZ'); this.gun.updateMatrix(); this.rocket.position.copy(this.gun.position); this.rocket.quaternion.copy(this.gun.quaternion); this.rocket.visible = this.id === 'rpg' && (p.mag > 0 || rl > 0.62);
     const gq = q2.copy(this.gun.quaternion).clone(); const tl = (v: THREE.Vector3) => v.applyQuaternion(gq).add(P); const dir = (x: number, y: number, z: number) => V(x, y, z).applyQuaternion(gq); this.muz.copy(G.muzzle); if (setupFor(this.id, p.g.loadout).suppressor) this.muz.z -= 0.15; this.muz.applyQuaternion(gq).add(P);
     // right hand on the pistol grip, index on the trigger
-    const gr = G.grip; const rw = tl(V(gr.x + 0.026, gr.y + 0.004, gr.z + 0.028)); this.solve(this.arms[1], rw, dir(-0.10, -0.22, -1), dir(-1, 0.06, 0.02), V(0.8, -0.9, 0.35), 1.0, p.firing > 0 ? 0.55 : 0.3);
+    const gr = G.grip; const rw = tl(V(gr.x + 0.022, gr.y + 0.006, gr.z + 0.012));
+    // palm on the left flank of the grip, fingers wrapping forward and around it
+    this.solve(this.arms[1], rw, dir(-0.42, -0.26, -0.87), dir(-1, 0.10, 0.02), V(0.8, -0.9, 0.35), 1.05, p.firing > 0 ? 0.55 : 0.3);
     // left hand: handguard, or working the magazine during a reload
-    const fo = G.fore, pst = this.id === 'pm'; const lp = this.id === 'rpg' ? V(fo.x - 0.02, fo.y + 0.005, fo.z + 0.02) : pst ? V(fo.x - 0.03, fo.y - 0.008, fo.z - 0.008) : V(fo.x - 0.006, fo.y - 0.036, fo.z + 0.006); const lw = tl(lp); let F = dir(0.42, 0.18, -0.95), Pn = dir(0.35, 0.95, 0.1); if (this.id === 'rpg') { F = dir(0.12, -0.24, -1); Pn = dir(1, 0.05, 0.02); } else if (pst) { F = dir(0.3, -0.3, -0.9); Pn = dir(0.9, 0.3, 0.1); }
-    let cl = 1.22; if (rl > 0) { const mg = tl(this.id === 'rpg' ? V(-0.02, -0.03, -0.62) : pst ? V(-0.02, -0.1, 0.02) : V(-0.03, -0.17, -0.02)), away = V(-0.22, -0.52, -0.16), bolt = tl(this.id === 'rpg' ? V(-0.02, -0.05, -0.5) : pst ? V(0.03, 0.035, 0.03) : V(0.045, 0.04, 0.07)); const k = rl; const seg = (a0: number, b0: number) => smooth(a0, b0, k); const w = lw.clone(); lw.lerp(mg, seg(0.06, 0.18)); lw.lerp(away, seg(0.24, 0.36)); lw.lerp(mg, seg(0.44, 0.56)); if (this.id !== 'rpg') { lw.lerp(bolt, seg(0.68, 0.76)); if (k > 0.76 && k < 0.84) lw.z += Math.sin((k - 0.76) / 0.08 * Math.PI) * 0.05; } lw.lerp(w, seg(0.87, 0.98)); cl = 0.62; }
+    const fo = G.fore, pst = this.id === 'pm'; const lp = this.id === 'rpg' ? V(fo.x - 0.02, fo.y + 0.005, fo.z + 0.02) : pst ? V(fo.x - 0.03, fo.y - 0.008, fo.z - 0.008) : V(fo.x - 0.01, fo.y - 0.03, fo.z + 0.01); const lw = tl(lp);
+    // support hand comes up under the handguard: palm up, fingers reaching across to the far side
+    let F = dir(0.88, -0.10, -0.26), Pn = dir(0.16, 0.96, 0.06); if (this.id === 'rpg') { F = dir(0.12, -0.24, -1); Pn = dir(1, 0.05, 0.02); } else if (pst) { F = dir(0.3, -0.3, -0.9); Pn = dir(0.9, 0.3, 0.1); }
+    let cl = 1.16; if (rl > 0) { const mg = tl(this.id === 'rpg' ? V(-0.02, -0.03, -0.62) : pst ? V(-0.02, -0.1, 0.02) : V(-0.03, -0.17, -0.02)), away = V(-0.22, -0.52, -0.16), bolt = tl(this.id === 'rpg' ? V(-0.02, -0.05, -0.5) : pst ? V(0.03, 0.035, 0.03) : V(0.045, 0.04, 0.07)); const k = rl; const seg = (a0: number, b0: number) => smooth(a0, b0, k); const w = lw.clone(); lw.lerp(mg, seg(0.06, 0.18)); lw.lerp(away, seg(0.24, 0.36)); lw.lerp(mg, seg(0.44, 0.56)); if (this.id !== 'rpg') { lw.lerp(bolt, seg(0.68, 0.76)); if (k > 0.76 && k < 0.84) lw.z += Math.sin((k - 0.76) / 0.08 * Math.PI) * 0.05; } lw.lerp(w, seg(0.87, 0.98)); cl = 0.62; }
     this.solve(this.arms[0], lw, F, Pn, V(-0.55, -1, 0.2), cl); void def; void X; void Y;
   }
   fire(k: number, ads: number) { this.kickV += 1.15 * k * (1 - ads * 0.35); this.riseV += 0.95 * k * (1 - ads * 0.72); this.roll += gauss() * 0.014 * k; }
