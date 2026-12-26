@@ -117,7 +117,16 @@ export class Player implements Target {
   place(x: number, z: number, yaw: number, y?: number) { this.pos.set(x, y ?? 500, z); this.pos.y = y ?? this.g.w.phys.floor(x, z, 500, 0); this.yaw = yaw; this.pitch = 0; this.vy = 0; }
   chest(o: THREE.Vector3) { return o.set(this.pos.x, this.pos.y + this.eyeH() - 0.32, this.pos.z); }
   eyeH() { return lerp(lerp(1.66, 1.12, this.crouchK), 0.36, this.proneK); }
-  visibility() { let v = 1; if (this.crouchK > 0.5) v *= 0.8; if (this.proneK > 0.5) v *= this.g.w.land.ctrlAt(this.pos.x, this.pos.z, 1) < 90 ? 0.38 : 0.55; if (this.stationary > 2) v *= 0.85; if (this.noiseT > 0) v = Math.max(v, 1.15); return this.veh ? 1.5 : v; }
+  /** How easily the enemy's eye finds you: stance, movement, and how much light there is to see you by. */
+  visibility() {
+    const g = this.g; let v = 1;
+    if (this.crouchK > 0.5) v *= 0.8; if (this.proneK > 0.5) v *= g.w.land.ctrlAt(this.pos.x, this.pos.z, 1) < 90 ? 0.38 : 0.55; if (this.stationary > 2) v *= 0.85;
+    if (this.veh) return 1.5;
+    // Muzzle flash and tracer need no ambient light at all: a gun going off in the dark is a beacon.
+    if (this.firing > 0) return Math.max(v, 1.7); else if (this.noiseT > 1.9) return Math.max(v, 1.25);
+    // No lamp, no NV: in the dark (or in fog) you are a shape at best.
+    return v * lerp(0.25, 1, g.sightK);
+  }
   /** Fresh contacts miss more, so the first burst is a warning rather than a verdict. */
   hitGrace(d: number) { return 1 + 2.4 * Math.exp(-this.exposed * 0.55) + (d > 90 ? 0.4 : 0); }
   suppress(k: number) { this.supp = Math.min(1, this.supp + k); }
