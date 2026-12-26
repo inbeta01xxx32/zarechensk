@@ -7,7 +7,15 @@ import type { Vehicle } from './vehicles';
 import { clamp, damp, gauss, pick, rand, V, wrapPi } from './util';
 
 export type Role = 'rifle' | 'mg' | 'dmr' | 'at' | 'op';
-export type Order = { kind: 'hold'; p: THREE.Vector3; r: number } | { kind: 'attack'; p: THREE.Vector3; r: number } | { kind: 'follow'; who: Target; r: number } | { kind: 'mount'; p: THREE.Vector3; r: number; v: Vehicle };
+export type Order =
+  | { kind: 'hold'; p: THREE.Vector3; r: number }
+  | { kind: 'attack'; p: THREE.Vector3; r: number }
+  | { kind: 'follow'; who: Target; r: number }
+  | { kind: 'mount'; p: THREE.Vector3; r: number; v: Vehicle }
+  /** keep the beaten zone under fire: stay put, shoot at whatever is inside it */
+  | { kind: 'suppress'; p: THREE.Vector3; r: number }
+  /** go round the side: press to `via` first, then assault `p` from there */
+  | { kind: 'flank'; p: THREE.Vector3; r: number; via?: THREE.Vector3 };
 const GUNOF: Record<Role, GunId> = { rifle: 'ak', mg: 'pkm', dmr: 'svd', at: 'rpg', op: 'ak' } as Record<Role, GunId>;
 const A = V(), Bv = V(), C = V(), D = V();
 let NID = 1;
@@ -61,6 +69,8 @@ export class Soldier implements Target {
       R = Math.min(R, (this.gun === 'pkm' ? 80 : 48) * clamp(1 - (agl - 12) / 46, 0.2, 1));
     }
     if (t === g.player) R *= g.player.visibility(); if (d > R) continue; const dot = (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1); if (dot < 0.25 && d > 16 && this.aware < 0.5 && t !== this.target) continue; let s = d * (t === this.target ? 0.75 : 1);
+    // a pinning or flanking soldier cares about the ground he was given, not about the whole field
+    if (this.focus) s *= 1 + Math.min(1.2, Math.hypot(t.pos.x - this.focus.x, t.pos.z - this.focus.z) / 40);
       if (t.kind === 'air') { const v = (t as { vel?: THREE.Vector3 }).vel; const closing = (v ? v.length() : 0) < 12 || d < 30; s *= this.gun === 'rpg' ? 99 : closing ? 1.6 : 8; }
       if (t.kind === 'veh') s *= this.role === 'at' ? 0.25 : 4.4;
       cand.push([s, t]); }
@@ -89,6 +99,37 @@ export class Soldier implements Target {
       return;
     }
     if (o.kind === 'follow') { if (dc > o.r) { const a = this.id * 2.4; this.go(C.set(center.x + Math.cos(a) * o.r * 0.6, 0, center.z + Math.sin(a) * o.r * 0.6), dc > 24 ? 3 : 1.4); } return; }
+    if (o.kind === 'suppress') {
+      // hold the ground you are on, face the beaten zone, and keep rounds going into it whether or not
+      // somebody is visible — that is the whole point of suppression
+      this.focus = o.p;
+      const want = Math.atan2(-(o.p.x - this.pos.x), -(o.p.z - this.pos.z));
+      this.heading = this.yaw + clamp(wrapPi(want - this.yaw), -1.6, 1.6);
+      if (dc > o.r * 1.4) { this.go(this.findCover(o.p, o.r) ?? C.set(o.p.x + rand(-1, 1) * o.r * 0.7, 0, o.p.z + rand(-1, 1) * o.r * 0.7), 2); return; }
+      if (!this.target && this.pause < 0 && this.reload <= 0) {
+        this.pause = rand(0.8, 1.6); this.burst = Math.round(rand(6, 14)); this.nextShot = 0;
+        const def = GUN[this.gun]; const m = C.copy(this.rig.muzzle).applyMatrix4(this.rig.mesh.matrix);
+        if (m.distanceToSquared(this.pos) > 9) this.eye(m);
+        const aim = D.set(o.p.x + gauss() * 2.2, o.p.y + 1.1 + gauss(), o.p.z + gauss() * 2.2).sub(m).normalize();
+        aim.x += gauss() * 0.02; aim.y += gauss() * 0.02; aim.z += gauss() * 0.02; aim.normalize();
+        this.mag--; if (this.mag <= 0) { this.mag = def.mag; this.reload = def.reload * 1.2; }
+        // half-strength rounds into the area, tracer every third: volume of fire, not accuracy
+        this.supT += 1; this.g.bul.fire(m, aim, def.v0, def.k, def.dmg * 0.5, this.f, this, this.supT % 3 === 0);
+        if (this.dist < 500) this.g.w.fx.muzzle(m, aim, 1); this.g.audio.gun(def.snd, m); this.g.noise(m, 120, this.f, this);
+      }
+      return;
+    }
+    if (o.kind === 'flank') {
+      // press to the flanking waypoint, then assault the objective from the side it gave us
+      if (o.via && this.pos.distanceTo(o.via) > 7) { this.focus = o.via; if (!this.dest) this.go(o.via, 3); return; }
+      o.via = undefined; this.focus = o.p;
+      const d2 = Math.hypot(o.p.x - this.pos.x, o.p.z - this.pos.z);
+      if (d2 < o.r * 0.8) { if (!engaged && Math.random() < 0.06) this.go(C.set(o.p.x + rand(-1, 1) * o.r * 0.6, 0, o.p.z + rand(-1, 1) * o.r * 0.6), 1.5); return; }
+      if (this.supp > 0.7 && Math.random() < 0.8) return; if (engaged && this.coverT > 0) return;
+      this.coverT = engaged ? rand(2.5, 6.5) : 0; const hop = engaged ? rand(10, 20) : rand(20, 34), k = Math.min(1, hop / Math.max(1, d2));
+      C.set(this.pos.x + (o.p.x - this.pos.x) * k + rand(-6, 6), 0, this.pos.z + (o.p.z - this.pos.z) * k + rand(-6, 6));
+      this.go(this.findCover(C, 9) ?? C, engaged || d2 < 90 ? 3 : 2); return;
+    }
     if (o.kind === 'hold') {
       if (!this.seen && engaged && !this.dest && this.lastKnown.distanceTo(this.pos) > 16 && this.coverT < 0) {
         // the contact vanished: move up on where it was rather than staring at empty ground
@@ -118,6 +159,9 @@ export class Soldier implements Target {
   }
   go(p: THREE.Vector3, speed: number) { this.dest = p.clone(); this.spd = speed; this.destT = 0; this.stuck = 0; this.inCover = false; }
   private spd = 2;
+  /** The area this soldier is pinning (suppress) or working round (flank). */
+  focus: THREE.Vector3 | null = null;
+  private supT = 0;
   private move(dt: number) {
     const g = this.g, P = g.w.phys; let vx = 0, vz = 0; if (this.dest) {
       const dx = this.dest.x - this.pos.x, dz = this.dest.z - this.pos.z, d = Math.hypot(dx, dz); this.destT += dt; const S = [0, 1.5, 2.6, 4.7][Math.round(this.spd)] ?? 2.6; if (d < 0.6 || this.destT > 4 + d * 1.6 + 14) { this.dest = null; this.inCover = true; } else {

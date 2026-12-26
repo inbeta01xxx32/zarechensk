@@ -23,8 +23,8 @@ export const MISSIONS: MissionDef[] = [
       { kind: 'reach', title: 'Move to the forward dugout', text: 'Follow the communication trench east. Keep below the parapet; the fog will not hide you for long.', at: [-386, -300], r: 8, hint: 'WASD move · Shift sprint · C crouch · Z prone · H bandage. Stay in the trench.' },
       { kind: 'drone', drone: 'fpv', title: 'Destroy the command UAZ with an FPV drone', text: 'A light truck is coordinating their assault behind the eastern line. Launch an FPV and put it into the vehicle.', tag: 'cmd', at: [-305, -276], hint: 'Press 5 for FPV (or 6 for fibre-optic). Mouse steers, W/S forward, Space/Ctrl altitude. LMB or X detonates. F returns to your body.' },
       { kind: 'clear', title: 'Clear the eastern trench', text: 'The assault squad is moving. Cross with your fireteam and clear the eastern trench between the two wire belts.', at: [-150, -245], r: 74, hint: 'Your squad follows you. V changes fire mode, R reloads, G throws a grenade. Q/E lean around cover.' },
-      { kind: 'defend', title: 'Hold the eastern parapet', text: 'Counterattack inbound. Hold the captured trench until the relief section arrives.', at: [-150, -245], r: 34, hold: 75, hint: 'Use the revetments. PKM and SVD are on keys 2 and 3; RPG-7 on 4. Ammo crates replenish reserves.', spawns: [E(-62, -290, 4, 'rifle', 'attack', [-150, -245]), E(-60, -190, 3, 'mg', 'attack', [-150, -245]), V1('bmp', 30, -260, 1.57)] },
-      { kind: 'destroy', title: 'Stop the BMP', text: 'A BMP-2 is approaching down the road. Hit the side or rear with the RPG, or use another drone.', tag: 'bmp', at: [-90, -245], hint: 'The frontal plate is tough. Aim for the flank, or dive an FPV onto the roof. Tank guns have visible tracers.', spawns: [] },
+      { kind: 'defend', title: 'Hold the eastern parapet', text: 'Counterattack inbound. Hold the captured trench until the relief section arrives.', at: [-150, -245], r: 34, hold: 75, hint: 'Use the revetments. PKM and SVD are on keys 2 and 3; RPG-7 on 4. Ammo crates replenish reserves.', spawns: [E(-62, -290, 4, 'rifle', 'attack', [-150, -245]), E(-60, -190, 3, 'mg', 'attack', [-150, -245])] },
+      { kind: 'destroy', title: 'Stop the BMP', text: 'A BMP-2 is approaching down the road. Hit the side or rear with the RPG, or use another drone.', tag: 'bmp', at: [30, -260], hint: 'The frontal plate is tough. Aim for the flank, or dive an FPV onto the roof. Tank guns have visible tracers.', spawns: [{ kind: 'veh', veh: 'bmp', at: [30, -260], yaw: 1.57, f: 1, tag: 'bmp', order: 'attack', to: [-150, -245], spread: 0 }] },
       { kind: 'extract', title: 'Hand over the line', text: 'The relief section has arrived. Return to the marked dugout.', at: [-430, -300], r: 10, hint: 'Mission complete when you reach the dugout.' },
     ],
   },
@@ -98,7 +98,7 @@ export class Mission {
   update(dt: number) {
     if (this.complete) return; this.time += dt; const g = this.g, p = this.phase; if (!p) return; const at = p.at, r = p.r ?? 15; const inside = at ? Math.hypot(g.player.pos.x - at[0], g.player.pos.z - at[1]) < r : true;
     if (p.kind === 'reach' || p.kind === 'extract') { if (inside) this.next(); }
-    else if (p.kind === 'destroy') { if (this.doneTags.size === 0) this.next(); }
+    else if (p.kind === 'destroy') { if (this.doneTags.size === 0 || ![...this.doneTags].some(t => g.aliveTag(t))) this.next(); }
     else if (p.kind === 'clear') { if (inside && g.enemiesNear(V(at![0], 0, at![1]), r) === 0) this.next(); }
     else if (p.kind === 'capture' || p.kind === 'defend') { const clear = g.enemiesNear(V(at![0], 0, at![1]), r) === 0; const valid = p.kind === 'defend' ? inside : inside && clear; this.hold = Math.max(0, this.hold + (valid ? dt : -dt * 0.4)); if (this.hold >= (p.hold ?? 20)) this.next(); }
   }

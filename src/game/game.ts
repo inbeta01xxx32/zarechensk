@@ -15,13 +15,44 @@ import { U } from './fx';
 import { poi, POIS, ROADS } from './land';
 import { clamp, gauss, lerp, pick, rand, smooth, V } from './util';
 import { Mission, MISSIONS, type Spawn } from './missions';
+import { recordRun, type Career, type RunStats } from './career';
+import { scenarioById } from './scenarios';
 import { readLoadout, saveLoadout, type Loadout } from './loadout';
 import { Bomber } from './bomber';
 
+const BINDS_KEY = 'zarechensk.binds';
+/** logical action key -> physical key the player chose. Empty string means "use the default". */
+export type Binds = Record<string, string>;
+export const DEFAULT_BINDS: Record<string, string> = {
+  KeyW: 'KeyW', KeyA: 'KeyA', KeyS: 'KeyS', KeyD: 'KeyD', ShiftLeft: 'ShiftLeft', Space: 'Space', ControlLeft: 'ControlLeft',
+  KeyQ: 'KeyQ', KeyE: 'KeyE', KeyR: 'KeyR', KeyC: 'KeyC', KeyZ: 'KeyZ', KeyV: 'KeyV', KeyG: 'KeyG', KeyT: 'KeyT', KeyH: 'KeyH',
+  KeyF: 'KeyF', KeyN: 'KeyN', KeyB: 'KeyB', KeyJ: 'KeyJ', KeyK: 'KeyK', KeyM: 'KeyM', KeyX: 'KeyX', KeyU: 'KeyU', KeyY: 'KeyY',
+};
+export const BIND_LABELS: Record<string, string> = {
+  KeyW: 'FORWARD', KeyA: 'LEFT', KeyS: 'BACK', KeyD: 'RIGHT', ShiftLeft: 'SPRINT / HOLD BREATH', Space: 'JUMP / STAND', ControlLeft: 'PRONE',
+  KeyQ: 'LEAN LEFT', KeyE: 'LEAN RIGHT', KeyR: 'RELOAD', KeyC: 'CROUCH', KeyZ: 'FIRE MODE', KeyV: 'DRONE / NIGHT VISION', KeyG: 'GRENADE',
+  KeyT: 'SMOKE', KeyH: 'BANDAGE / JAMMER', KeyF: 'INTERACT / VEHICLE', KeyN: 'NIGHT VISION / SUPPRESS', KeyB: 'FIRETEAM ASSAULT',
+  KeyJ: 'FIRETEAM FLANK', KeyK: 'FIRETEAM SMOKE', KeyM: 'TACTICAL MAP', KeyX: 'DETONATE / ARTY', KeyU: 'DRONE HANGAR', KeyY: 'CYCLE WEAPON',
+};
+export function loadBinds(): Binds { try { const o = JSON.parse(localStorage.getItem(BINDS_KEY) ?? '{}') as Binds; return o && typeof o === 'object' ? o : {}; } catch { return {}; } }
+export function saveBinds(b: Binds) { try { localStorage.setItem(BINDS_KEY, JSON.stringify(b)); } catch { /* private mode */ } }
+export const bindName = (c: string) => c.replace(/^Key/, '').replace(/^Digit/, '').replace('Left', ' L').replace('Right', ' R').replace('Arrow', '') || c;
+
+/**
+ * Keyboard and mouse state.
+ *
+ * Rebinding works by translating at the edge: a physical key press is mapped to the logical code the rest
+ * of the game asks about, so every action in the game is rebindable without touching a single call site.
+ */
 class Input {
   keys = new Set<string>(); keysHit = new Set<string>(); mx = 0; my = 0; wheel = 0; lmb = false; rmb = false; locked = false;
+  binds: Binds = loadBinds(); private rev = new Map<string, string>();
+  private reindex() { this.rev.clear(); for (const [k, v] of Object.entries(this.binds)) if (v && v !== k) this.rev.set(v, k); }
+  setBinds(b: Binds) { this.binds = b; saveBinds(b); this.reindex(); this.keys.clear(); this.keysHit.clear(); }
+  private alias(code: string) { return this.rev.get(code) ?? code; }
   constructor(public el: HTMLElement) {
-    addEventListener('keydown', e => { if (!this.keys.has(e.code)) this.keysHit.add(e.code); this.keys.add(e.code); if (['Space', 'Tab', 'KeyQ', 'KeyE'].includes(e.code)) e.preventDefault(); }); addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => { this.keys.clear(); this.lmb = this.rmb = false; });
+    this.reindex();
+    addEventListener('keydown', e => { const c = this.alias(e.code); if (!this.keys.has(c)) this.keysHit.add(c); this.keys.add(c); if (['Space', 'Tab', 'KeyQ', 'KeyE'].includes(c)) e.preventDefault(); }); addEventListener('keyup', e => this.keys.delete(this.alias(e.code))); addEventListener('blur', () => { this.keys.clear(); this.lmb = this.rmb = false; });
     el.addEventListener('mousedown', e => { if (!this.locked) return; if (e.button === 0) this.lmb = true; if (e.button === 2) this.rmb = true; }); addEventListener('mouseup', e => { if (e.button === 0) this.lmb = false; if (e.button === 2) this.rmb = false; }); el.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('mousemove', e => { if (this.locked) { this.mx += e.movementX; this.my += e.movementY; } }); addEventListener('wheel', e => { this.wheel += e.deltaY; }, { passive: true }); document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === el; if (!this.locked) { this.keys.clear(); this.lmb = this.rmb = false; } });
   }
@@ -38,7 +69,9 @@ class Input {
 export interface Corpse { rig: Rig; rag: Ragdoll; f: 0 | 1; gun: string; looted: boolean }
 export interface Device extends Target { tag: string; dev: 'jammer' | 'radar'; group: THREE.Group; deadT: number }
 export interface Settings { sens: number; fov: number; volume: number; quality: Quality; /** Let the renderer pick (and keep re-picking) the preset from measured frame cost. */ qualityAuto?: boolean; bob: number; dynRes: boolean; res: number; bright?: number }
-export interface GameConfig { mode: 'campaign' | 'sandbox'; mission?: string; checkpoint?: number; sky: 'overcast' | 'day' | 'dusk' | 'night' | 'mist'; weather: 'clear' | 'rain' | 'snow' | 'fog'; winter: boolean; infinite: boolean; bottomless: boolean; difficulty: number; allies: number; enemies: number; seed: number }
+export type CmdMode = 'attack' | 'defend' | 'suppress' | 'flank' | 'smoke' | 'mount' | 'dismount' | 'drive';
+
+export interface GameConfig { mode: 'campaign' | 'sandbox'; mission?: string; checkpoint?: number; sky: 'overcast' | 'day' | 'dusk' | 'night' | 'mist'; weather: 'clear' | 'rain' | 'snow' | 'fog'; winter: boolean; infinite: boolean; bottomless: boolean; difficulty: number; allies: number; enemies: number; seed: number; /** sandbox scenario id (see scenarios.ts) */ scenario?: string; /** let the sky and the weather move during the battle */ dayCycle?: boolean }
 
 /** A tactical warhead: predicted ring shown on the map, and the rings of effect inside it. Never rationed. */
 export const NUKE = { r: 420, kill: 190, hot: 300, inj: 560, cd: 0 };
@@ -66,14 +99,16 @@ export class Game {
     } catch { return base; }
   })();
   loadout: Loadout = readLoadout();
-  time = 0; running = false; paused = false; dead = false; victory = false; piloting: Drone | null = null; availableDrones: DroneKind[] = ['fpv', 'fiber', 'recon', 'bomber']; infinite = true; bottomless = false; god = false; noclip = false; aiErr = 1; dmgK = 1; sight = 330; night = false; sens = 1; fov = 78; bobK = 1; checkpoint = 0; stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, start: 0 };
+  time = 0; running = false; paused = false; dead = false; victory = false; piloting: Drone | null = null; availableDrones: DroneKind[] = ['fpv', 'fiber', 'recon', 'bomber']; infinite = true; bottomless = false; god = false; noclip = false; aiErr = 1; dmgK = 1; sight = 330; night = false; sens = 1; fov = 78; bobK = 1; checkpoint = 0; stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, taken: 0, dronesLost: 0, start: 0 }; debrief: { run: RunStats; beats: string[]; career: Career } | null = null; skyRing: GameConfig['sky'][] = []; private skyT = 0; private weatherT = 0; private exFade: { from: number; to: number; k: number } | null = null;
   private shared: ({ p: THREE.Vector3; t: number } | null)[] = [null, null]; private smokes: { p: THREE.Vector3; t: number; k: number }[] = []; private fires: { p: THREE.Vector3; t: number; s: number }[] = [];
   // ── strategic strike
   nukeArm = false; nukePoint: THREE.Vector3 | null = null; nukeT = -1; nukeCd = 0; nukeFlash = 0; panic = 0; strikeMode: StrikeMode = 'nuke'; strikes: Missile[] = []; bombers: Bomber[] = []; shot = 0; private nukeBeep = 0; private warBed = 1; private nukeCloud: { p: THREE.Vector3; t: number } | null = null; private nukeColT = 0;
-  marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
+  marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; /** the last forty transmissions, newest last: the radio log panel reads this */ radioLog: { text: string; kind: string; at: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number; at: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
   constructor(public w: World) {
     this.input = new Input(w.gl.domElement); this.player = new Player(this); this.player.init(); this.bul = new Ballistics(this); this.projs = new Projectiles(this); w.scene.add(this.supplyGroup);
     w.fx.onShell = p => { if (p.distanceToSquared(w.cam.position) < 64) this.audio.play('shell', { pos: p, gain: 0.25, rate: rand(0.8, 1.3) }); };
+    // rebinding happens from a menu; the running game picks the new table up when it changes
+    addEventListener('zarechensk.binds', () => this.input.setBinds(loadBinds()));
     document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.running && !this.paused && !this.dead && !this.victory) this.pause(); });
     const kick = () => { if (!this.paused) this.audio.kick(); }; addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('touchstart', kick, { passive: true });
   }
@@ -92,9 +127,15 @@ export class Game {
   lock() { try { const r = this.w.gl.domElement.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* touch devices have no pointer lock */ } this.audio.resume(); }
 
   start(cfg: GameConfig) {
-    this.audio.kick(); this.resetWorld(); clearTimeout(this.endT); this.endT = undefined; this.deathT = 0; this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, start: performance.now() }; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
+    this.audio.kick(); this.resetWorld(); clearTimeout(this.endT); this.endT = undefined; this.deathT = 0; this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, taken: 0, dronesLost: 0, start: performance.now() }; this.debrief = null; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
     if (cfg.mode === 'campaign') { const d = MISSIONS.find(m => m.id === cfg.mission) ?? MISSIONS[0]; this.availableDrones = d.drones; this.mission = new Mission(this, d, this.checkpoint); this.player.place(d.start[0], d.start[1], d.yaw); for (const s of d.spawn) this.spawn(s); for (let i = 0; i < this.checkpoint; i++) for (const s of d.phases[i].spawns ?? []) this.spawn(s); this.mission.start(); }
     else { this.mission = null; this.availableDrones = ['fpv', 'fiber', 'recon', 'bomber']; const p = poi('west'); this.player.place(p.x - 25, p.z - 80, -1.57); this.startSandbox(); }
+    // a living sky: the light crosses the district and the weather turns while the fight goes on
+    this.skyRing = []; this.exFade = null;
+    if (cfg.dayCycle) { const ring: GameConfig['sky'][] = ['mist', 'overcast', 'day', 'dusk', 'night']; const i = Math.max(0, ring.indexOf(cfg.sky)); this.skyRing = [...ring.slice(i), ...ring.slice(0, i)]; this.skyT = 150; this.weatherT = rand(80, 140); }
+    // a scenario is a battle configuration plus a scripted opening: the same spawns arrive from a link
+    const sc = scenarioById(cfg.scenario);
+    if (sc && cfg.mode === 'sandbox') { for (const c of sc.spawns) this.sandbox(c); this.msg(`SCENARIO · ${sc.name.toUpperCase()} — ${sc.blurb}`, 'radio', 9); }
     this.buildCover(); this.makeMap(); this.running = true; this.paused = false; this.last = performance.now(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.frame); this.msg(cfg.mode === 'sandbox' ? 'FREE BATTLE · 16 km² · F6 sandbox tools · M map (click to redeploy)' : 'Mission started', 'info', 7);
   }
   resetWorld() {
@@ -149,6 +190,13 @@ export class Game {
   coverTaken(p: THREE.Vector3, self: Soldier) { const a = this.grid.get(this.cgKey(p.x, p.z)); if (!a) return false; for (const s of a) if (s !== self && s.alive && s.pos.distanceToSquared(p) < 2.1) return true; return false; }
   separate(s: Soldier) { const a = this.grid.get(this.cgKey(s.pos.x, s.pos.z)); if (a) for (const o of a) { if (o === s || !o.alive) continue; const dx = s.pos.x - o.pos.x, dz = s.pos.z - o.pos.z, d = Math.hypot(dx, dz); if (d < 0.52 && d > 0.001) { const k = (0.52 - d) * 0.5; s.pos.x += dx / d * k; s.pos.z += dz / d * k; } } for (const v of this.vehicles) if (v.alive) v.push(s.pos, 0.35); }
   private regrid() { this.grid.clear(); for (const s of this.soldiers) if (s.alive && !s.inVeh) { const k = this.cgKey(s.pos.x, s.pos.z); let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(s); } }
+  /** Is anything carrying this mission tag still alive? Destroy objectives resolve from world state, not events. */
+  aliveTag(tag: string) {
+    for (const v of this.vehicles) if (v.alive && v.tag === tag) return true;
+    for (const d of this.devices) if (d.alive && d.tag === tag) return true;
+    for (const d of this.drones) if (d.alive && (d as { tag?: string }).tag === tag) return true;
+    return false;
+  }
   enemiesNear(p: THREE.Vector3, r: number, f: 0 | 1 = 1) { let n = 0; for (const s of this.soldiers) if (s.alive && s.f === f && Math.hypot(s.pos.x - p.x, s.pos.z - p.z) < r) n++; for (const v of this.vehicles) if (v.alive && v.f === f && Math.hypot(v.pos.x - p.x, v.pos.z - p.z) < r) n++; return n; }
 
   /** Physical bullet/rocket query against soldiers, vehicles, drones and the player. */
@@ -165,6 +213,34 @@ export class Game {
     if (f === 1 && this.player.alive && who !== this.player && !this.player.veh ) { const h = this.player.eyeH(); for (const [hh, r, mul] of [[h - 0.06, 0.17, 1.4], [h * 0.68, 0.31, 1], [h * 0.3, 0.24, 0.7]] as const) { const t = sphere(this.player.pos.x, this.player.pos.y + hh, this.player.pos.z, r + pad); if (t >= 0 && t < best) { best = t; out = { t: t, hit: (d, _p, _di) => { this.w.fx.blood(V(ox, oy, oz).addScaledVector(V(dx, dy, dz), t), { x: dx, y: dy, z: dz }, 1.2); this.player.hurt(d * mul * this.dmgK, V(ox, oy, oz), who, 'gunfire'); } }; } } }
     else if (f === 1 && this.player.veh && this.player.veh.alive && who !== this.player.veh) { const v = this.player.veh; const t = v.ray(ox, oy, oz, dx, dy, dz, best, pad); if (t >= 0 && t < best) { best = t; out = { t, hit: (d, p, _di, b) => { const heat = !b || (b as { pen?: number }).pen === undefined; v.hurt(d, p, who, heat); if (!heat && Math.random() < 0.14) this.player.hurt(d * 0.35, p, who, 'spall'); } }; } }
     return out;
+  }
+
+  /**
+   * Living sky: advance the light through mist → overcast → day → dusk → night and roll weather fronts in.
+   * The exposure ramps over six seconds instead of snapping, so the change reads as the sun moving rather
+   * than a preset switch. Everything else (fog, sun angle, shadow direction) follows the same `env()` call
+   * the presets use, so the look at any instant is one of the tuned presets.
+   */
+  private updateSky(dt: number) {
+    if (this.exFade) { const f = this.exFade; f.k = Math.min(1, f.k + dt / 6); this.w.post.u.ex.value = lerp(f.from, f.to, f.k); if (f.k >= 1) this.exFade = null; }
+    if (!this.skyRing.length) return;
+    this.skyT -= dt; this.weatherT -= dt;
+    if (this.skyT <= 0) {
+      this.skyT = 150; const from = this.w.post.u.ex.value;
+      const next = this.skyRing[this.skyRing.indexOf(this.cfg.sky) + 1] ?? this.skyRing[0];
+      this.cfg.sky = next; this.w.env(next, this.cfg.weather, this.cfg.winter); this.night = next === 'night';
+      this.sight = next === 'night' ? 260 : this.cfg.weather === 'fog' ? 150 : this.cfg.weather === 'snow' ? 240 : 350;
+      this.exFade = { from, to: this.w.post.u.ex.value, k: 0 };
+      this.msg(`LIGHT CHANGING · ${next.toUpperCase()}`, 'radio', 4);
+    }
+    if (this.weatherT <= 0) {
+      this.weatherT = rand(100, 170);
+      const pool: GameConfig['weather'][] = this.cfg.winter ? ['clear', 'snow', 'fog'] : ['clear', 'rain', 'fog'];
+      const next = pool.filter(w => w !== this.cfg.weather)[rand(0, 1) ? 0 : Math.min(1, pool.length - 1)] ?? 'clear';
+      this.cfg.weather = next; this.w.env(this.cfg.sky, next, this.cfg.winter);
+      this.sight = this.night ? 260 : next === 'fog' ? 150 : next === 'snow' ? 240 : 350;
+      this.msg(`WEATHER FRONT · ${next.toUpperCase()}`, 'radio', 4);
+    }
   }
 
   // ───────────────────────────── damage and effects
@@ -192,9 +268,9 @@ export class Game {
     if (s.f === 1) { if (by === this.player || (by && this.piloting && !this.piloting.ai)) { this.stats.kills++; this.player.kills++; this.stats.score += 100; } this.mission?.event('kill', s); } else if (by === this.player) this.stats.score -= 100; }
   vehKilled(v: Vehicle, by: Target | null) { if (v.f === 1) { this.stats.vehKills++; this.stats.score += 400; this.msg(`${v.tag ? 'TARGET DESTROYED' : 'VEHICLE DESTROYED'} · ${v.type.toUpperCase()}`, 'good', 3); this.mission?.event('destroy', v); if (by && !this.piloting?.ai && (by === this.player || (by as unknown) === this.piloting)) this.mission?.event('dronekill', v); } }
   droneKilled(by: Target | null) { this.stats.droneKills++; this.stats.score += 150; if (by === this.player) this.msg('HOSTILE DRONE DOWN', 'good', 2); }
-  droneGone(d: Drone) { if (this.piloting === d) { this.piloting = null; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.w.post.u.sig.value = 1; this.msg('Drone link closed', 'info', 2); if (this.w?.cam) { this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); } } }
+  droneGone(d: Drone) { if (d.f === 0) this.stats.dronesLost++; if (this.piloting === d) { this.piloting = null; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.w.post.u.sig.value = 1; this.msg('Drone link closed', 'info', 2); if (this.w?.cam) { this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); } } }
   /** Map orders: click a teammate to select, click ground to send the selected teammate (or the nearby fireteam) to attack or defend. */
-  cmdMode: 'attack' | 'defend' | 'mount' | 'dismount' = 'attack'; selMate: Soldier | null = null; cmdMarks: { x: number; z: number; kind: 'attack' | 'defend' | 'mount' | 'dismount'; t: number }[] = [];
+  cmdMode: CmdMode = 'attack'; selMate: Soldier | null = null; cmdMarks: { x: number; z: number; kind: CmdMode; t: number }[] = [];
   mapClick(x: number, z: number) {
     if (this.dead) return;
     // an armed warhead owns the map cursor: the next click is the aim point
@@ -202,18 +278,44 @@ export class Game {
     let mate: Soldier | null = null, bd = 60; for (const s of this.soldiers) if (s.alive && s.f === 0) { const d = Math.hypot(s.pos.x - x, s.pos.z - z); if (d < bd) { bd = d; mate = s; } }
     if (mate) { this.selMate = this.selMate === mate ? null : mate; this.msg(this.selMate ? 'Teammate selected · click ground to order' : 'Teammate deselected', 'radio', 2); this.audio.play('squelch', { bus: 'ui', gain: 0.5 }); return; }
     const kind = this.cmdMode, at = V(x, 0, z); at.y = this.w.land.h(x, z);
-    if (kind === 'mount') { this.orderMount(x, z); return; } if (kind === 'dismount') { this.orderDismount(x, z); return; }
-    const sel = this.selMate && this.selMate.alive ? this.selMate : null;
+    if (kind === 'mount') { this.orderMount(x, z); return; } if (kind === 'dismount') { this.orderDismount(x, z); return; } if (kind === 'drive') { this.orderVehicle(x, z); return; }
+    this.orderTeam(kind, at, this.selMate && this.selMate.alive ? this.selMate : null);
+    this.cmdMarks = this.cmdMarks.filter(c => this.time - c.t < 180); this.cmdMarks.push({ x, z, kind, t: this.time }); if (this.cmdMarks.length > 8) this.cmdMarks.shift();
+  }
+  /** Give one man or the whole fireteam an order at a world point. */
+  orderTeam(kind: CmdMode, at: THREE.Vector3, sel: Soldier | null) {
     const team = sel ? [sel] : this.soldiers.filter(s => s.alive && s.f === 0 && s.pos.distanceTo(this.player.pos) < 260);
     if (!team.length) { this.msg('No friendlies in range to order', 'radio', 3); return; }
-    for (const s of team) s.command(kind === 'attack' ? { kind: 'attack', p: at.clone(), r: 14 } : { kind: 'hold', p: at.clone(), r: 14 });
-    this.cmdMarks = this.cmdMarks.filter(c => this.time - c.t < 180); this.cmdMarks.push({ x, z, kind, t: this.time }); if (this.cmdMarks.length > 8) this.cmdMarks.shift();
-    this.msg(`${sel ? 'Teammate' : 'Fireteam'}: ${kind === 'attack' ? 'attack' : 'defend'} marked grid`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+    if (kind === 'smoke') {
+      // pop smoke on the point rather than on the man: the team throws it and then keeps its head down
+      for (const s of team) {
+        const p = s.eye(V()), dx = at.x - p.x, dz = at.z - p.z, L = Math.max(1, Math.hypot(dx, dz)), T = clamp(L / 14, 0.8, 2);
+        const v = V(dx / T, (at.y - p.y) / T + 4.9 * T, dz / T);
+        this.projs.add('smoke', p, v, s.f, s, 2.6);
+      }
+      this.msg(`${sel ? 'Teammate' : 'Fireteam'}: smoke on that point`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+      return;
+    }
+    if (kind === 'suppress') {
+      for (const s of team) { s.command({ kind: 'suppress', p: at.clone(), r: 22 }); s.focus = at.clone(); }
+      this.msg(`${sel ? 'Teammate' : 'Fireteam'}: suppressing that area`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+    } else if (kind === 'flank') {
+      // go round the side: the waypoint sits off the straight line from the squad to the objective, on
+      // the side each man is already on, so the fireteam splits and arrives from two directions
+      team.forEach((s, i) => {
+        const dx = at.x - s.pos.x, dz = at.z - s.pos.z, len = Math.hypot(dx, dz) || 1;
+        const perp = V(-dz / len, 0, dx / len).multiplyScalar(38 * (i % 2 === 0 ? 1 : -1));
+        const via = V(at.x + perp.x, this.w.land.h(at.x + perp.x, at.z + perp.z), at.z + perp.z);
+        s.command({ kind: 'flank', p: at.clone(), r: 14, via }); s.focus = via;
+      });
+      this.msg(`${sel ? 'Teammate' : 'Fireteam'}: flanking that position`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+    } else for (const s of team) s.command(kind === 'attack' ? { kind: 'attack', p: at.clone(), r: 14 } : { kind: 'hold', p: at.clone(), r: 14 });
+    if (kind === 'attack' || kind === 'defend') this.msg(`${sel ? 'Teammate' : 'Fireteam'}: ${kind === 'attack' ? 'attack' : 'defend'} marked grid`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
   }
   playerDied(by: Target | null, why: string) {
     if (this.dead) return; // bleeding out after the killing hit must not re-run the death sequence
     this.dead = true; this.deathWhy = why + (by && 'type' in by ? ' · ' + (by as { type?: string }).type : ''); this.piloting && (this.piloting.piloted = false); this.audio.concuss(0.7);
-    this.player.vm.root.visible = false; this.spawnPlayerBody(by); this.deathT = 0;
+    this.player.vm.root.visible = false; this.spawnPlayerBody(by); this.deathT = 0; this.recordRunStats(false);
     clearTimeout(this.endT); this.endT = setTimeout(() => this.onEnd?.(false), 2600);
   }
   /** The player's own body goes limp (with a brief reactive jerk) instead of vanishing. */
@@ -248,7 +350,24 @@ export class Game {
     const G = this.ghost, pl = this.player; G.mesh.visible = true; G.place(pl.pos.x, pl.pos.y, pl.pos.z, pl.yaw); G.setLod(false);
     G.pose(dt, { speed: 0, fwd: 1, crouch: 0, prone: 0, aim: 0, pitch: 0, gun: 'ak', reload: 0, lean: 0, flinch: 0, noGun: true });
   }
-  missionComplete() { this.victory = true; const t = Math.round((performance.now() - this.stats.start) / 1000); const save = JSON.parse(localStorage.getItem('zarechensk.progress') ?? '{}') as { unlocked?: number; best?: Record<string, number> }; const i = MISSIONS.findIndex(m => m.id === this.mission?.def.id); save.unlocked = Math.max(save.unlocked ?? 0, Math.min(MISSIONS.length - 1, i + 1)); save.best ??= {}; save.best[this.mission!.def.id] = Math.max(save.best[this.mission!.def.id] ?? 0, this.stats.score); localStorage.setItem('zarechensk.progress', JSON.stringify(save)); this.msg(`OPERATION COMPLETE · ${t}s · ${this.stats.kills} KILLS`, 'good', 8); clearTimeout(this.endT); this.endT = setTimeout(() => this.onEnd?.(true), 1500); }
+  /**
+   * Fold the finished run into the career store and keep it for the debrief screen. Called on a win and
+   * on a death, so a lost attempt is remembered too — the records screen counts attempts, not just wins.
+   */
+  recordRunStats(win: boolean) {
+    const t = Math.round((performance.now() - this.stats.start) / 1000);
+    const p = this.player, m = this.mission?.def;
+    const run: RunStats = {
+      mission: m?.id ?? (this.cfg?.mode ?? 'sandbox'), name: m?.name ?? 'Free battle', win, time: t,
+      kills: this.stats.kills, vehKills: this.stats.vehKills, droneKills: this.stats.droneKills, dronesLost: this.stats.dronesLost,
+      shots: p.shots, hits: p.hits, accuracy: p.shots > 0 ? p.hits / p.shots : 0, taken: Math.round(this.stats.taken),
+      score: this.stats.score, phases: this.mission ? this.mission.index : 0, phasesTotal: m?.phases.length ?? 0,
+      cause: win ? undefined : this.deathWhy, at: Date.now(),
+    };
+    const { career, beats } = recordRun(run);
+    this.debrief = { run, beats, career };
+  }
+  missionComplete() { this.victory = true; const t = Math.round((performance.now() - this.stats.start) / 1000); const save = JSON.parse(localStorage.getItem('zarechensk.progress') ?? '{}') as { unlocked?: number; best?: Record<string, number> }; const i = MISSIONS.findIndex(m => m.id === this.mission?.def.id); save.unlocked = Math.max(save.unlocked ?? 0, Math.min(MISSIONS.length - 1, i + 1)); save.best ??= {}; save.best[this.mission!.def.id] = Math.max(save.best[this.mission!.def.id] ?? 0, this.stats.score); localStorage.setItem('zarechensk.progress', JSON.stringify(save)); this.recordRunStats(true); this.msg(`OPERATION COMPLETE · ${t}s · ${this.stats.kills} KILLS`, 'good', 8); clearTimeout(this.endT); this.endT = setTimeout(() => this.onEnd?.(true), 1500); }
   backblast(p: THREE.Vector3, d: THREE.Vector3) { for (let i = 0; i < 22; i++) this.w.fx.spawn(i % 2, p.x, p.y, p.z, d.x * rand(2, 9) + gauss(), d.y * rand(2, 9) + gauss(), d.z * rand(2, 9) + gauss(), rand(0.5, 1.4), 0.3, 2, 0.5, 0.46, 0.4, 0.35, 1, 2, 0, 0.8); this.audio.play('exp2', { pos: p, gain: 0.35, rate: 1.4 }); }
   throwAt(s: Soldier, at: THREE.Vector3) { const p = s.eye(V()), d = at.clone().sub(p), L = Math.hypot(d.x, d.z); const T = clamp(L / 14, 0.8, 2); const v = V(d.x / T, d.y / T + 4.9 * T, d.z / T); this.projs.add('frag', p, v, s.f, s, 2.6); this.audio.play('click', { pos: p, gain: 0.4 }); }
   smoke(p: THREE.Vector3) { this.smokes.push({ p: p.clone(), t: 0, k: 1 }); this.audio.play('exp2', { pos: p, gain: 0.25, rate: 1.8 }); }
@@ -546,6 +665,15 @@ export class Game {
     this.msg(n ? `${n} man${n === 1 ? '' : 'men'} moving to the ${VEH[v.type].name}` : `No room left in the ${VEH[v.type].name}`, n ? 'radio' : 'warn', 4);
     this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
   }
+  /** Send the friendly hull nearest the point there and let it hold: the vehicle half of a map order. */
+  orderVehicle(x: number, z: number) {
+    let v: Vehicle | null = null, bd = 140;
+    for (const q of this.vehicles) if (q.alive && q.f === 0 && q.driver !== 'player') { const d = Math.hypot(q.pos.x - x, q.pos.z - z); if (d < bd) { bd = d; v = q; } }
+    if (!v) { this.msg('No friendly vehicle to send', 'warn', 3); return; }
+    if (v.driver === null) v.driver = 'ai';
+    v.order = { p: V(x, this.w.land.h(x, z), z), r: 16 }; v.path = this.route(v.pos, v.order.p);
+    this.msg(`${VEH[v.type].name} moving to that grid`, 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+  }
   /** Unload everybody from the friendly hull near that point. */
   orderDismount(x: number, z: number) {
     let v: Vehicle | null = null, bd = 55;
@@ -554,7 +682,7 @@ export class Game {
     const n = v.crew.length; v.unload(); this.msg(`${n} man${n === 1 ? '' : 'men'} dismounting · ${VEH[v.type].name}`, 'radio', 3);
     this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
   }
-  orderSquad(kind: 'follow' | 'attack' | 'hold') { const p = this.w.cam.position, d = V(0, 0, -1).applyQuaternion(this.w.cam.quaternion); const h = this.w.phys.ray(p.x, p.y, p.z, d.x, d.y, d.z, 350); const at = h ? V(h.x, h.y, h.z) : p.clone().addScaledVector(d, 60); for (const s of this.soldiers) if (s.alive && s.f === 0 && s.pos.distanceTo(this.player.pos) < 120) s.order = kind === 'follow' ? { kind: 'follow', who: this.player, r: 8 } : kind === 'hold' ? { kind: 'hold', p: s.pos.clone(), r: 16 } : { kind: 'attack', p: at.clone(), r: 14 }; this.msg(kind === 'attack' ? 'Fireteam: assault marked position' : kind === 'hold' ? 'Fireteam: hold position' : 'Fireteam: on me', 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 }); }
+  orderSquad(kind: 'follow' | 'attack' | 'hold' | 'suppress' | 'flank' | 'smoke') { const p = this.w.cam.position, d = V(0, 0, -1).applyQuaternion(this.w.cam.quaternion); const h = this.w.phys.ray(p.x, p.y, p.z, d.x, d.y, d.z, 350); const at = h ? V(h.x, h.y, h.z) : p.clone().addScaledVector(d, 60); if (kind === 'suppress' || kind === 'flank' || kind === 'smoke') { this.orderTeam(kind, at, this.selMate && this.selMate.alive ? this.selMate : null); return; } for (const s of this.soldiers) if (s.alive && s.f === 0 && s.pos.distanceTo(this.player.pos) < 120) s.order = kind === 'follow' ? { kind: 'follow', who: this.player, r: 8 } : kind === 'hold' ? { kind: 'hold', p: s.pos.clone(), r: 16 } : { kind: 'attack', p: at.clone(), r: 14 }; this.msg(kind === 'attack' ? 'Fireteam: assault marked position' : kind === 'hold' ? 'Fireteam: hold position' : 'Fireteam: on me', 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 }); }
 
   // ───────────────────────────── frame
   private frame = (now: number) => {
@@ -567,6 +695,7 @@ export class Game {
     // nuclear release: countdown, the flash bloom, the ceasefire, and the smoke column afterwards
     if (this.nukeT > 0) { this.nukeT -= dt; const sec = Math.ceil(this.nukeT); if (sec <= 10 && sec !== this.nukeBeep) { this.nukeBeep = sec; if (sec > 0) this.audio.play(sec % 2 ? 'synth_tick' : 'synth_tock', { bus: 'ui', gain: sec <= 3 ? 0.85 : 0.62 }); } if (this.nukeT <= 0) this.detonateNuke(); }
     if (this.nukeCd > 0) this.nukeCd = Math.max(0, this.nukeCd - dt);
+    this.updateSky(dt);
     if (this.panic > 0) { this.panic = Math.max(0, this.panic - dt); if (this.panic === 0) this.audio.war = this.warBed; }
     for (const m of [...this.strikes]) m.update(dt); this.strikes = this.strikes.filter(m => m.alive);
     for (const b of [...this.bombers]) b.update(dt); this.bombers = this.bombers.filter(b => b.alive);
@@ -581,7 +710,7 @@ export class Game {
     }
     if (I.hit('KeyV') && this.piloting) { const d = this.piloting; if (d.type === 'fpv' || d.type === 'fiber') { d.acro = !d.acro; this.msg(d.acro ? 'ACRO MODE · W/S throttle · mouse rates' : 'STABILISED MODE', 'info', 3); } }
     if (I.hit('KeyG') && this.piloting) this.markAtReticle(); if (I.hit('KeyX')) { if (this.piloting && (this.piloting.type === 'fpv' || this.piloting.type === 'fiber')) this.detonate(); else if (this.piloting) this.callArty(); }
-    if (I.hit('KeyB')) this.orderSquad('attack'); if (I.hit('KeyC') && !this.piloting && this.mission?.def.arty && I.down('ShiftLeft')) this.callArty(); if (I.hit('F6') && this.cfg.mode === 'sandbox') this.onPause?.('sandbox');
+    if (I.hit('KeyB')) this.orderSquad('attack'); if (I.hit('KeyN')) this.orderSquad('suppress'); if (I.hit('KeyJ')) this.orderSquad('flank'); if (I.hit('KeyH')) this.orderSquad('hold'); if (I.hit('KeyK')) this.orderSquad('smoke'); if (I.hit('KeyC') && !this.piloting && this.mission?.def.arty && I.down('ShiftLeft')) this.callArty(); if (I.hit('F6') && this.cfg.mode === 'sandbox') this.onPause?.('sandbox');
     if (I.hit('Escape')) this.pause(); if (I.hit('KeyM') || I.hit('Tab')) this.onPause?.('map'); if (I.hit('KeyU')) this.onPause?.('hangar');
     if (this.piloting) this.pilotInput(dt); this.ghostBody(dt); this.player.update(dt); if (this.dead) this.deathCam(dt); this.updateHint();
     this.regrid(); const near = this.nearBuf; near.length = 0; for (const s of this.soldiers) if (s.alive) near.push(s); near.sort((a, b) => a.pos.distanceToSquared(this.player.pos) - b.pos.distanceToSquared(this.player.pos)); let n = 0; for (const s of near) { const d2 = s.pos.distanceToSquared(this.player.pos); if (!s.alive) continue; const dd = Math.sqrt(d2); if (dd > 950) continue; const every = dd < 300 ? 1 : dd < 500 ? 2 : 5; if ((this.tick + s.id) % every) continue; s.update(dt * every); if (++n > 64) break; }
@@ -616,7 +745,7 @@ export class Game {
   private sandboxUpdate(dt: number) { this.battleT += dt; this.freeT -= dt; if (this.freeT < 0) { this.freeT = 40; const aliveE = this.soldiers.filter(s => s.alive && s.f === 1).length, aliveF = this.soldiers.filter(s => s.alive && s.f === 0).length; if (aliveE < this.cfg.enemies * 0.6 || aliveF < this.cfg.allies * 0.6) { const z = pick([poi('west'), poi('east'), poi('most')]); for (let i = 0; i < 4; i++) { const f = aliveE < aliveF ? 1 : 0; const s = this.addSoldier(V(z.x + (f ? 90 : -90) + gauss() * 8, 0, z.z + gauss() * 20), f, i === 0 ? 'mg' : 'rifle'); s.order = { kind: 'attack', p: V(z.x, 0, z.z), r: 24 }; } this.msg('Reinforcements entering the sector', 'radio', 2); } } }
 
   // ───────────────────────────── HUD data and map
-  msg(text: string, kind = 'info', dur = 4) { this.messages.push({ text, kind, t: dur }); if (this.messages.length > 6) this.messages.shift(); }
+  msg(text: string, kind = 'info', dur = 4) { this.messages.push({ text, kind, t: dur, at: this.time }); if (this.messages.length > 6) this.messages.shift(); this.radioLog.push({ text, kind, at: this.time }); if (this.radioLog.length > 40) this.radioLog.shift(); }
   radio(text: string) { this.msg('HQ // ' + text, 'radio', 5); this.audio.play('squelch', { bus: 'ui', gain: 0.6 }); }
   setObjective() { /* mission HUD reads directly */ }
   private project(p: THREE.Vector3) { const v = p.clone().project(this.w.cam); const fwd = V(0, 0, -1).applyQuaternion(this.w.cam.quaternion); const d = p.clone().sub(this.w.cam.position); if (v.z > 1 || d.dot(fwd) < 0) return null; return { x: (v.x * 0.5 + 0.5) * 100, y: (-v.y * 0.5 + 0.5) * 100, d: d.length() }; }
@@ -628,7 +757,7 @@ export class Game {
     for (const v of this.vehicles) if (v.marked > 0 && v.alive) { const pr = this.project(v.chest(V())); if (pr) contacts.push({ ...pr, f: v.f, name: v.type.toUpperCase() }); }
     this.messages.forEach(m => m.t -= 0.085); this.messages = this.messages.filter(m => m.t > 0);
     this.hud = {
-      hp: Math.ceil(p.hp), bleed: p.bleed > 0, kits: p.kits, stance: p.stance, stamina: p.stamina, supp: p.supp, hurt: p.hurtT, dead: this.dead, mag: p.mag, gun: g.name, cal: g.cal, zoom: g.zoom, auto: g.auto && !p.semi, reload: p.reloadK, slots: p.slots.map(s => ({ name: GUN[s.id].name, mag: s.id === p.slots[p.cur].id ? p.mag : s.mag, spare: s.spare })), cur: p.cur, nades: p.nades, smokes: p.smokes, ew: p.ew, ewOn: p.ewOn, infinite: this.infinite, objective: obj, messages: this.messages, fps: this.w.fps() | 0, scale: this.w.scale, tris: this.w.gl.info.render.triangles, calls: this.w.gl.info.render.calls, pos: [p.pos.x, p.pos.y, p.pos.z], bearing: ((p.yaw * -180 / Math.PI) % 360 + 360) % 360, stats: this.stats, time: this.time, marks, contacts, objectiveMark: obj?.at ? this.project(obj.at) : null, hit: this.hitT, hitKill: this.hitKill, scoped: p.scoped(), veh: p.veh ? { type: p.veh.type, speed: p.veh.speed * 3.6, reload: Math.max(0, p.veh.reload), gunner: p.gunner, hp: p.veh.hp, third: p.third > 5 } : null,
+      hp: Math.ceil(p.hp), bleed: p.bleed > 0, kits: p.kits, stance: p.stance, stamina: p.stamina, supp: p.supp, hurt: p.hurtT, dead: this.dead, mag: p.mag, gun: g.name, cal: g.cal, zoom: g.zoom, auto: g.auto && !p.semi, reload: p.reloadK, slots: p.slots.map(s => ({ name: GUN[s.id].name, mag: s.id === p.slots[p.cur].id ? p.mag : s.mag, spare: s.spare })), cur: p.cur, nades: p.nades, smokes: p.smokes, ew: p.ew, ewOn: p.ewOn, infinite: this.infinite, objective: obj, messages: this.messages, radioLog: this.radioLog.slice(-6), fps: this.w.fps() | 0, scale: this.w.scale, tris: this.w.gl.info.render.triangles, calls: this.w.gl.info.render.calls, pos: [p.pos.x, p.pos.y, p.pos.z], bearing: ((p.yaw * -180 / Math.PI) % 360 + 360) % 360, stats: this.stats, time: this.time, marks, contacts, objectiveMark: obj?.at ? this.project(obj.at) : null, hit: this.hitT, hitKill: this.hitKill, scoped: p.scoped(), veh: p.veh ? { type: p.veh.type, speed: p.veh.speed * 3.6, reload: Math.max(0, p.veh.reload), gunner: p.gunner, hp: p.veh.hp, third: p.third > 5 } : null,
       drone: this.piloting ? {
       type: this.piloting.type,
       // goggle telemetry: attitude for the horizon, bearing home, and a coulomb-counted mAh figure

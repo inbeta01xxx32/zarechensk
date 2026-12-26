@@ -16,7 +16,7 @@ export default function App() {
   const lockLandscape = () => { try { (window.screen as unknown as { orientation?: { lock?: (o: string) => Promise<void> } }).orientation?.lock?.('landscape').catch?.(() => {}); } catch { /* orientation lock unsupported */ } };
   const [pauseTab, setPauseTab] = useState('pause');
   const [audioReady, setAudioReady] = useState(false);
-  const [ready, setReady] = useState(false), [load, setLoad] = useState('Initialising renderer'), [audioP, setAudioP] = useState(0), [screen, setScreen] = useState<Screen>('main'), [mode, setMode] = useState<'menu' | 'play' | 'pause' | 'map' | 'end'>('menu'), [, setTick] = useState(0), [win, setWin] = useState(false);
+  const [ready, setReady] = useState(false), [load, setLoad] = useState('Initialising renderer'), [audioP, setAudioP] = useState(0), [screen, setScreen] = useState<Screen>(() => { try { return /[#&]s=[A-Za-z0-9\-_]+/.test(location.hash) ? 'sandbox' : 'main'; } catch { return 'main'; } }), [mode, setMode] = useState<'menu' | 'play' | 'pause' | 'map' | 'end'>('menu'), [, setTick] = useState(0), [win, setWin] = useState(false);
   const [settings, setSettingsState] = useState<Settings>({ sens: 1, fov: 78, volume: 0.8, quality: 'high', qualityAuto: true, bob: 1, dynRes: true, res: 1, bright: 1 });
   const attract = useRef(0), modeRef = useRef(mode); modeRef.current = mode;
   const setSettings = (s: Settings) => { setSettingsState(s); G.current?.settings(s); localStorage.setItem('zarechensk.settings', JSON.stringify(s)); };

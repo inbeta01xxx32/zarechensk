@@ -132,7 +132,7 @@ export class Player implements Target {
   suppress(k: number) { this.supp = Math.min(1, this.supp + k); }
 
   hurt(d: number, from: THREE.Vector3 | null, by: Target | null, why: string) {
-    const g = this.g; if (!this.alive || g.god) return; this.hp -= d; this.hurtT = 1; this.supp = Math.min(1, this.supp + 0.35); if (d > 14 && why !== 'fall') this.bleed = Math.min(3, this.bleed + d * 0.022); if (from) this.dirs.push({ a: Math.atan2(-(from.x - this.pos.x), -(from.z - this.pos.z)), t: 1.4 }); g.shake(0.25 + d * 0.006); g.audio.play('imp0', { gain: 0.8, rate: 0.8 }); if (d > 8) g.audio.play('pain' + (1 + Math.floor(rand(2))), { gain: 0.5 }); if (g.piloting) g.msg('YOU ARE UNDER FIRE. PRESS F TO DROP THE GOGGLES', 'warn'); if (this.hp <= 0) { this.hp = 0; this.alive = false; g.playerDied(by, why); }
+    const g = this.g; if (!this.alive || g.god) return; this.hp -= d; g.stats.taken += Math.max(0, d); this.hurtT = 1; this.supp = Math.min(1, this.supp + 0.35); if (d > 14 && why !== 'fall') this.bleed = Math.min(3, this.bleed + d * 0.022); if (from) this.dirs.push({ a: Math.atan2(-(from.x - this.pos.x), -(from.z - this.pos.z)), t: 1.4 }); g.shake(0.25 + d * 0.006); g.audio.play('imp0', { gain: 0.8, rate: 0.8 }); if (d > 8) g.audio.play('pain' + (1 + Math.floor(rand(2))), { gain: 0.5 }); if (g.piloting) g.msg('YOU ARE UNDER FIRE. PRESS F TO DROP THE GOGGLES', 'warn'); if (this.hp <= 0) { this.hp = 0; this.alive = false; g.playerDied(by, why); }
   }
   update(dt: number) {
     // once the body is a corpse the sim must stop touching it: bleeding on after death used to call

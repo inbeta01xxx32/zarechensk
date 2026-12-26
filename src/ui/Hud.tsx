@@ -27,6 +27,7 @@ export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
     {!(h.nukeT > 0) && h.inbound > 0 && <div className="nuke-count"><b>{h.inboundKind === 'icbm' ? 'BALLISTIC IMPACT' : 'CRUISE IMPACT'}</b><span>{Math.max(0, Math.ceil(h.inboundEta))}</span><small>SECONDS · {h.inbound} INBOUND</small></div>}
     {h.nukeMark && <Mark m={h.nukeMark} cls="marked nuke-mark"><strong>NUCLEAR AIM POINT</strong></Mark>}
     {h.nukeArm && !(h.nukeT > 0) && <div className="nuke-armed"><b>{STRIKE[h.strikeMode as keyof typeof STRIKE].short} ARMED</b><span><Key>M</Key> MAP · PLACE AIM POINT</span></div>}
+    <div className="radio-log">{(h.radioLog ?? []).map((m: any, i: number, a: any[]) => <div key={i} className={'log-line ' + m.kind + (i === a.length - 1 ? ' last' : '')}><span className="log-t">T+{Math.floor(m.at / 60)}:{String(Math.floor(m.at % 60)).padStart(2, '0')}</span>{m.text}</div>)}</div>
     <div className="messages">{h.messages.map((m: any, i: number) => <div key={i} className={'msg ' + m.kind} style={{ opacity: Math.min(1, m.t) }}>{m.text}</div>)}</div>
     {h.interact && !d && <div className="interact"><Key>F</Key> {h.interact}</div>}
     {h.time < 35 && !d && <div className="hint-strip">SHIFT sprint · C crouch · Z prone · Q/E lean · R reload · 1-7 weapons · 8/9 drone · F enter · M map & special weapon · F2 screenshot</div>}

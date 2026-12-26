@@ -5,6 +5,8 @@ import type { Game } from '../game/game';
 export const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
 
 const M = 52; // joystick ring radius in px (matches the radius used by I.touchMove)
+/** A short tap on the glass, when the phone supports it, so the controls feel mechanical. */
+const buzz = () => { try { navigator.vibrate?.(8); } catch { /* unsupported */ } };
 
 /**
  * On-screen controls for phones and tablets.
@@ -39,8 +41,8 @@ export function TouchControls({ game, onPause }: { game: Game; onPause: () => vo
       </div>
     </div>
     <div id="tlook" className="tlook" onPointerDown={lookDown} onPointerMove={lookMove} onPointerUp={lookUp} onPointerCancel={lookUp} />
-    <button className="tbtn" style={{ left: '54%', top: '46%' }} onPointerDown={e => { e.preventDefault(); I.setLmb(true); }} onPointerUp={e => { e.preventDefault(); I.setLmb(false); }} onPointerCancel={() => I.setLmb(false)}>FIRE</button>
-    <button className="tbtn" style={{ left: '70%', top: '46%' }} onPointerDown={e => { e.preventDefault(); I.setRmb(true); }} onPointerUp={e => { e.preventDefault(); I.setRmb(false); }} onPointerCancel={() => I.setRmb(false)}>AIM</button>
+    <button className="tbtn" style={{ left: '54%', top: '46%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.setLmb(true); }} onPointerUp={e => { e.preventDefault(); I.setLmb(false); }} onPointerCancel={() => I.setLmb(false)}>FIRE</button>
+    <button className="tbtn" style={{ left: '70%', top: '46%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.setRmb(true); }} onPointerUp={e => { e.preventDefault(); I.setRmb(false); }} onPointerCancel={() => I.setRmb(false)}>AIM</button>
     <button className="tbtn small" style={{ left: '85%', top: '40%' }} onPointerDown={e => { e.preventDefault(); I.press('KeyR'); }} onPointerUp={() => I.release('KeyR')}>RELOAD</button>
     <button className="tbtn small" style={{ left: '85%', top: '62%' }} onPointerDown={e => { e.preventDefault(); I.tap('Space'); }}>JUMP</button>
     <button className="tbtn small" style={{ left: '85%', top: '80%' }} onPointerDown={e => { e.preventDefault(); I.tap('KeyG'); }}>NADE</button>
@@ -48,6 +50,11 @@ export function TouchControls({ game, onPause }: { game: Game; onPause: () => vo
     <button className="tbtn small" style={{ left: '64%', top: '70%' }} onPointerDown={e => { e.preventDefault(); I.tap('Digit2'); }}>2</button>
     <button className="tbtn small" style={{ left: '74%', top: '70%' }} onPointerDown={e => { e.preventDefault(); I.tap('Digit3'); }}>3</button>
     <button className="tbtn" style={{ left: '70%', top: '80%' }} onPointerDown={e => { e.preventDefault(); I.press('Space'); }} onPointerUp={() => I.release('Space')}>SPRINT</button>
-    <button className="tbtn icon" style={{ right: '3%', top: '3%' }} onPointerDown={e => { e.preventDefault(); onPause(); }}>❚❚</button>
+    <button className="tbtn small" style={{ left: '85%', top: '24%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyC'); }}>CROUCH</button>
+    <button className="tbtn small" style={{ left: '54%', top: '20%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyB'); }}>ASSAULT</button>
+    <button className="tbtn small" style={{ left: '66%', top: '20%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyN'); }}>SUPPRESS</button>
+    <button className="tbtn small" style={{ left: '78%', top: '20%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyM'); }}>MAP</button>
+    <button className="tbtn small" style={{ left: '54%', top: '88%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyV'); }}>DRONE</button>
+    <button className="tbtn icon" style={{ right: '3%', top: 'max(3%,env(safe-area-inset-top))' }} onPointerDown={e => { e.preventDefault(); onPause(); }}>❚❚</button>
   </div>;
 }
