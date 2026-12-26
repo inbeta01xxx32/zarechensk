@@ -1,5 +1,34 @@
 # Changelog
 
+## Round 7 — the guns get their materials back
+
+Reported: *"the gun models have no color except AKM"*. It was true, and it was mine.
+
+| weapon | what it was rendering | why |
+| --- | --- | --- |
+| AKM | correct | the only model that carries a real scanned UV atlas, untouched |
+| Mosin | correct (walnut + steel factors) | untouched |
+| AK-74M, PKM, low-poly SVD | a single flat grey | an earlier round of mine replaced the atlas with `vertexColors: true, color: 0x4a4d44` on a mesh whose `COLOR_0` is just crevice shading (0.38 / 1.0), so every surface multiplied down to the same dead grey |
+| SVD, PM, RPG | a "parts mosaic" | those three GLBs ship a synthetic wall-of-glyphs atlas, not a real texture — at 0.4 m from the eye that reads as brown noise, i.e. no colour |
+
+What exists now:
+
+* one generated gun surface — 256² parkerised grain, brushing, sparse scratches, with its gradient as a
+  normal map and a roughness tile for the same UVs. Seamless (periodic by construction), so the AK-74M's
+  atlas UVs sample it without seams, and the tint is carried by the material colour, so one set of tiles
+  serves every weapon and every part
+* the AK-74M / PKM / low-poly SVD use it *with* their `COLOR_0` crevice shading multiplied in
+* the SVD, PM and RPG get one material per mesh — receiver, polished carrier, magazine, optic, olive
+  launcher body — through a new `flattenParts()` that keeps a group per mesh, so parts that share a single
+  material in the source file stay separate here
+* the mosaic textures are gone from those three GLBs entirely (texture references stripped, geometry
+  verified unchanged accessor by accessor), which also drops 6.4 MB of dead texture decoding per load
+* the unused placeholder atlas and its extracted copies are deleted (`weapons_atlas_*`, `w_pm_*`,
+  `w_svd_*`, `w_rpg7_*`, `pg7v_*` ≈ 3.5 MB of source, 480 KB of build)
+
+Untouched on purpose: the AKM, the Mosin, the PG-7V rocket (its texture is a proper hand-authored atlas),
+every prop, the arms, the vehicles and all terrain.
+
 ## Round 6 — campaign fix, records, deeper orders, a sky that moves
 
 ### The campaign stopped at phase 5 of operation 01
