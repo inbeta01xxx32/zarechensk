@@ -4,7 +4,7 @@ import type { Game } from './game';
 import { models } from './assets';
 import type { GunId, Target } from './combat';
 import { effectiveGun, FINISHES, setupFor } from './loadout';
-import { GUNS, mats } from './models';
+import { GUNS, HIP_CANT, mats } from './models';
 import { fx } from './fx';
 import { WATER } from './land';
 import type { Vehicle } from './vehicles';
@@ -44,7 +44,7 @@ class ViewModel {
     if (setup.extended && this.id !== 'pkm') { const z = this.id === 'pm' ? base.grip.z : base.grip.z - 0.10; add(new THREE.BoxGeometry(this.id === 'pm' ? 0.025 : 0.035, 0.075, this.id === 'pm' ? 0.035 : 0.06), base.grip.x, base.grip.y - 0.075, z); }
   }
   /** F: finger direction, P: palm normal, W: wrist position, all in camera space. */
-  private solve(a: Arm, W: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3, pole: THREE.Vector3, curl: number, trig = 0) {
+  private solve(a: Arm, W: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3, pole: THREE.Vector3, curl: number, trig = 0, thumb = 1) {
     const d = t1.copy(W).sub(a.sh); let D = d.length(); const mx = (a.la + a.lb) * 0.985; const base = t4.copy(a.sh); const reach = D > mx ? (D - mx) / D : 0;
     // Closed weapon carries put the grip and handguard beyond these stub arms, so the shoulder has to
     // slide forward. The old code only used the shifted shoulder for the elbow maths and left the bone
@@ -69,7 +69,7 @@ class ViewModel {
     const rel = hq.clone().multiply(a.rh.clone().invert()).multiply(fq.clone().multiply(a.rf.clone().invert()).invert());
     const tw = 2 * Math.atan2(rel.x * ax.x + rel.y * ax.y + rel.z * ax.z, rel.w); const tww = Math.atan2(Math.sin(tw), Math.cos(tw));
     fq.premultiply(q1.setFromAxisAngle(ax, tww * 0.5)); a.fo.quaternion.copy(uq).invert().multiply(fq); a.ha.quaternion.copy(fq).invert().multiply(hq);
-    a.fing.forEach((g, i) => { const isIdx = i >= 3 && i < 6; g.b.quaternion.copy(g.q).multiply(q1.setFromAxisAngle(g.ax, g.k * (isIdx && trig ? curl * trig : curl))); });
+    a.fing.forEach((g, i) => { const isIdx = i >= 3 && i < 6; g.b.quaternion.copy(g.q).multiply(q1.setFromAxisAngle(g.ax, g.k * (isIdx && trig ? curl * trig : curl) * (i < 3 ? thumb : 1))); });
   }
   update(dt: number, p: Player, mx: number, my: number) {
     const G = GUNS[this.id], def = effectiveGun(this.id, p.g.loadout); const a = p.ads, sp = Math.hypot(p.vel.x, p.vel.z), run = p.sprinting ? smooth(3.4, 5, sp) : 0; const steps = Math.max(1, Math.ceil(dt / 0.0167)), h = dt / steps;
@@ -81,7 +81,7 @@ class ViewModel {
     // Hip carry is a low ready: the stock of these scans sits right at the eye, so a level weapon
     // foreshortens into a vertical rake. Cant the muzzle down and in, then straighten onto the sights.
     const hk = 1 - e;
-    this.gun.rotation.set(this.rise + run * -0.42 - this.draw * 0.8 + this.tilt * 0.75 + rs * 0.42 + this.look.y * 0.5 + sy * 0.7 * (1 - a * 0.7) - 0.30 * hk, run * 0.95 + this.look.x * 0.9 + sx * 0.7 * (1 - a * 0.7) + rs * 0.12 + 0.028 * hk, this.roll + run * 0.25 - rs * 0.42 + bx * 1.4 - p.lean * 0.06 - 0.02 * hk, 'YXZ'); this.gun.updateMatrix(); this.rocket.position.copy(this.gun.position); this.rocket.quaternion.copy(this.gun.quaternion); this.rocket.visible = this.id === 'rpg' && (p.mag > 0 || rl > 0.62);
+    this.gun.rotation.set(this.rise + run * -0.42 - this.draw * 0.8 + this.tilt * 0.75 + rs * 0.42 + this.look.y * 0.5 + sy * 0.7 * (1 - a * 0.7) - (HIP_CANT[this.id] ?? 0.30) * hk, run * 0.95 + this.look.x * 0.9 + sx * 0.7 * (1 - a * 0.7) + rs * 0.12 + 0.028 * hk, this.roll + run * 0.25 - rs * 0.42 + bx * 1.4 - p.lean * 0.06 - 0.02 * hk, 'YXZ'); this.gun.updateMatrix(); this.rocket.position.copy(this.gun.position); this.rocket.quaternion.copy(this.gun.quaternion); this.rocket.visible = this.id === 'rpg' && (p.mag > 0 || rl > 0.62);
     const gq = q2.copy(this.gun.quaternion).clone(); const tl = (v: THREE.Vector3) => v.applyQuaternion(gq).add(P); const dir = (x: number, y: number, z: number) => V(x, y, z).applyQuaternion(gq); this.muz.copy(G.muzzle); if (setupFor(this.id, p.g.loadout).suppressor) this.muz.z -= 0.15; this.muz.applyQuaternion(gq).add(P);
     // right hand on the pistol grip, index on the trigger
     const gr = G.grip; const rw = tl(V(gr.x + 0.022, gr.y + 0.006, gr.z + 0.012));
@@ -97,7 +97,7 @@ class ViewModel {
     const contact = tube ? V(fo.x - 0.02, fo.y + 0.005, fo.z + 0.02) : pst ? V(fo.x - 0.03, fo.y - 0.008, fo.z - 0.008) : V(fo.x - 0.024, fo.y - 0.014, fo.z + 0.012);
     const lw = tl(contact); if (!tube && !pst) lw.addScaledVector(F, -0.062).addScaledVector(Pn, -0.017);
     let cl = 1.16; if (rl > 0) { const mg = tl(this.id === 'rpg' ? V(-0.02, -0.03, -0.62) : pst ? V(-0.02, -0.1, 0.02) : V(-0.03, -0.17, -0.02)), away = V(-0.22, -0.52, -0.16), bolt = tl(this.id === 'rpg' ? V(-0.02, -0.05, -0.5) : pst ? V(0.03, 0.035, 0.03) : V(0.045, 0.04, 0.07)); const k = rl; const seg = (a0: number, b0: number) => smooth(a0, b0, k); const w = lw.clone(); lw.lerp(mg, seg(0.06, 0.18)); lw.lerp(away, seg(0.24, 0.36)); lw.lerp(mg, seg(0.44, 0.56)); if (this.id !== 'rpg') { lw.lerp(bolt, seg(0.68, 0.76)); if (k > 0.76 && k < 0.84) lw.z += Math.sin((k - 0.76) / 0.08 * Math.PI) * 0.05; } lw.lerp(w, seg(0.87, 0.98)); cl = 0.62; }
-    this.solve(this.arms[0], lw, F, Pn, V(-0.55, -1, 0.2), cl); void def; void X; void Y;
+    this.solve(this.arms[0], lw, F, Pn, V(-0.55, -1, 0.2), cl, 0, 1.5); void def; void X; void Y;
   }
   fire(k: number, ads: number) { this.kickV += 1.15 * k * (1 - ads * 0.35); this.riseV += 0.95 * k * (1 - ads * 0.72); this.roll += gauss() * 0.014 * k; }
 }
