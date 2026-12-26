@@ -8,6 +8,7 @@ const Mark = ({ m, cls = '', children }: any) => <div className={'worldmark ' + 
 export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
   if (!h?.gun) return null; const d = h.drone;
   return <div className={'hud ' + (d ? 'drone-hud' : '')}>
+    <div className={'fps-tag mono' + (h.perf.fps < 40 ? ' low' : '')}>{h.perf.fps} FPS · {h.perf.ms} MS</div>
     {!d && <>
       <div className="top-left panel-cut">{h.objective ? <><div className="eyebrow">{h.mission}<span>PHASE {h.phase}/{h.phases}</span></div><div className="obj-title">{h.objective.title}</div><div className="obj-text">{h.objective.text}</div>{h.objective.progress > 0 && <div className="progress"><i style={{ width: Math.min(100, h.objective.progress * 100) + '%' }} /></div>}</> : <><div className="eyebrow">FREE BATTLE · ZARECHENSK DISTRICT</div><div className="obj-title">No fixed objectives</div><div className="obj-text">Fight, capture ground, test equipment. <Key>F6</Key> opens sandbox tools.</div></>}</div>
       <Compass h={h} /><div className="top-right mono"><span>{h.fps} FPS</span><span>{h.stats.kills} KILLS</span><span>{Math.floor(h.time / 60)}:{String(Math.floor(h.time % 60)).padStart(2, '0')}</span></div>
@@ -24,7 +25,7 @@ export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
     {h.hit > 0 && <div className={'hitmark ' + (h.hitKill ? 'kill' : '')}><i /><i /><i /><i /></div>}
     {h.nukeT > 0 && <div className="nuke-count"><b>NUCLEAR RELEASE</b><span>{Math.max(0, h.nukeT).toFixed(1)}</span><small>SECONDS · ALL UNITS INSIDE THE RING ARE BREAKING CONTACT</small></div>}
     {!(h.nukeT > 0) && h.inbound > 0 && <div className="nuke-count"><b>{h.inboundKind === 'icbm' ? 'BALLISTIC IMPACT' : 'CRUISE IMPACT'}</b><span>{Math.max(0, Math.ceil(h.inboundEta))}</span><small>SECONDS · {h.inbound} INBOUND</small></div>}
-    {h.net && h.net.players > 1 && <div className="net-pill mono"><i />{h.net.role === 'host' ? 'HOST' : 'CLIENT'} · {h.net.players} ONLINE · {h.net.ping} MS</div>}
+    {h.net && h.net.players > 1 && <div className="net-pill mono"><i />{h.net.role === 'host' ? 'HOST' : 'CLIENT'} · {h.net.players} ONLINE · {h.net.ping} MS{h.net.role === 'client' ? ` · ${h.net.lag} MS BEHIND` : ''}</div>}
     {h.nukeMark && <Mark m={h.nukeMark} cls="marked nuke-mark"><strong>NUCLEAR AIM POINT</strong></Mark>}
     {h.nukeArm && !(h.nukeT > 0) && <div className="nuke-armed"><b>{STRIKE[h.strikeMode as keyof typeof STRIKE].short} ARMED</b><span><Key>M</Key> MAP · PLACE AIM POINT</span></div>}
     <div className="messages">{h.messages.map((m: any, i: number) => <div key={i} className={'msg ' + m.kind} style={{ opacity: Math.min(1, m.t) }}>{m.text}</div>)}</div>

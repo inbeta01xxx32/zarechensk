@@ -48,7 +48,13 @@ export class Net {
   /** Diagnostics the harness and the UI both read. */
   stats = { snapshots: 0, bytesOut: 0, bytesIn: 0, lastSnapAt: 0, snapGap: 0, entities: 0, dropped: 0 };
 
-  private now = 0;
+  /**
+   * Every timestamp in the session comes from the wall clock, never from accumulated frame deltas.
+   * That matters: `dt` is clamped per frame, so any hitch makes an accumulated clock fall behind real
+   * time — and the host's snapshots keep coming at real time, so the client's render window slides
+   * further and further back for the rest of the match. Wall time cannot drift.
+   */
+  private clock() { return (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) / 1000; }
   private snapT = 0;
   private inpT = 0;
   private evq: Ev[] = [];
@@ -114,6 +120,8 @@ export class Net {
   private fire() { this.onState?.(); }
   get peers(): PlayerInfo[] { return [...this.players.values()]; }
   get ping() { let best = 0; for (const l of this.links.values()) if (l.state === 'open' && (best === 0 || l.rtt < best)) best = l.rtt; return best; }
+  /** Seconds between the host acting and this client showing it: buffer delay plus half the round trip. */
+  get lag() { return this.role === 'client' ? this.interp.delay + this.interp.rtt / 2 : 0; }
 
   /**
    * Start a host session. `lan` rooms pair automatically through a BroadcastChannel; without it the
@@ -221,6 +229,9 @@ export class Net {
     g.net = this;
     this.interp.reset();
     if (this.role === 'client') {
+      // a client renders the host's world on top of its own: give the frame budget some room back
+      const q = (g.w as { quality?: string }).quality;
+      if (q === 'ultra' || q === 'high') { g.w.setQuality('medium'); g.w.dynRes = true; g.msg('Client session · quality set to medium, dynamic resolution on (change it in SETTINGS)', 'info', 6); }
       // whatever this client spawned locally is replaced by the host's world
       for (const s of [...g.soldiers]) g.dropSoldier(s);
       for (const v of [...g.vehicles]) { g.w.scene.remove(v.root); const i = g.vehicles.indexOf(v); if (i >= 0) g.vehicles.splice(i, 1); }
@@ -314,7 +325,7 @@ export class Net {
   }
 
   tick(dt: number) {
-    this.now += dt;
+    const now = this.clock();
     if (!this.links.size && this.role !== 'host') return;
     for (const l of this.links.values()) l.tickPing();
     if (this.role === 'host') {
@@ -324,7 +335,7 @@ export class Net {
     } else if (this.role === 'client') {
       this.inpT += dt;
       if (this.inpT >= 1 / INPUT_HZ) { this.inpT = 0; this.sendInput(); }
-      this.interp.prune(this.now);
+      this.interp.prune(now);
     }
   }
 
@@ -335,17 +346,17 @@ export class Net {
     const p = packPlayer({ id: this.me.id, pos: pl.pos, yaw: pl.yaw, pitch: pl.pitch, stance: pl.stance, hp: pl.hp, alive: pl.alive, name: this.me.name });
     for (const [id, s2] of this.avatars) packPlayer({ id, pos: s2.pos, yaw: s2.yaw, pitch: 0, stance: 0, hp: s2.hp, alive: s2.alive, name: s2.netName ?? '' }, p);
     const ev = this.evq; this.evq = [];
-    const msg: Msg = { t: 'snap', st: this.now, s, v, p, ev };
+    const msg: Msg = { t: 'snap', st: this.clock(), s, v, p, ev };
     for (const l of this.links.values()) l.send(msg);
     this.stats.snapshots++; this.stats.entities = s.length / S_SOLDIER + v.length / S_VEHICLE; this.stats.bytesOut += s.length + v.length + p.length;
-    this.stats.snapGap = this.now - this.stats.lastSnapAt; this.stats.lastSnapAt = this.now;
+    this.stats.snapGap = msg.st - this.stats.lastSnapAt; this.stats.lastSnapAt = msg.st;
   }
 
   /** Host: adopt a client's body and replay what it did. */
   private applyInput(pid: string, m: Extract<Msg, { t: 'in' }>) {
     const peerId = this.linkPeers.get(pid) ?? (!this.links.get(pid) ? [...this.linkPeers.values()][0] : undefined);
     const av = peerId ? this.avatars.get(peerId) : undefined;
-    if (av && peerId) this.mkTrack(peerId).push(this.now, [+m.x, +m.y, +m.z, +m.yaw, +m.pitch, +m.stance, +m.hp, +m.alive]);
+    if (av && peerId) this.mkTrack(peerId).push(this.clock(), [+m.x, +m.y, +m.z, +m.yaw, +m.pitch, +m.stance, +m.hp, +m.alive]);
     for (const ev of m.ev ?? []) this.remoteEvent(pid, ev);
   }
 
@@ -375,7 +386,7 @@ export class Net {
 
   // ─────────────────────────────── client: snapshots in
   private applySnap(m: Extract<Msg, { t: 'snap' }>) {
-    const now = this.now;
+    const now = this.clock();
     this.stats.snapshots++; this.stats.bytesIn += (m.s?.length ?? 0) + (m.v?.length ?? 0) + (m.p?.length ?? 0);
     this.stats.snapGap = now - this.stats.lastSnapAt; this.stats.lastSnapAt = now;
     this.interp.push({ st: m.st, s: m.s, v: m.v, p: m.p, ev: m.ev ?? [] }, now);
@@ -386,7 +397,12 @@ export class Net {
   /** Client: run the interpolated world. Called every frame before the entities are drawn. */
   clientStep() {
     if (this.role !== 'client' || !this.game) return;
-    const f = this.interp.at(this.now);
+    const now = this.clock();
+    const newest = this.interp.buf[this.interp.buf.length - 1];
+    // safety net: if the render window has drifted far behind the host (a long stall, a suspended tab),
+    // jump it forward instead of playing the rest of the match in slow motion
+    if (newest && newest.st - this.interp.time(now) > 0.7) this.interp.resync(now, newest.st);
+    const f = this.interp.at(now);
     if (!f) return;
     const aS = flattenSoldiers(f.a.s), bS = flattenSoldiers(f.b.s);
     this.soldiers.apply(aS, bS, f.k);
@@ -438,7 +454,7 @@ export class Net {
     const g = this.game; if (!g) return;
     for (const [id, s] of this.avatars) {
       const t = this.poses.get(id);
-      const sample = t?.sample(this.now, 0.1) ?? t?.newest ?? null;
+      const sample = t?.sample(this.clock(), 0.1) ?? t?.newest ?? null;
       if (!sample) continue;
       const [x, y, z, yaw, pitch, stance, hp, alive] = sample;
       s.hp = hp;

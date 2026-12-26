@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:net": "node scripts/net-test.mjs"
+    "test:net": "node scripts/net-test.mjs",
+    "bench:net": "node --expose-gc scripts/net-bench.mjs"
   },
   "dependencies": {
     "@fontsource/pt-mono": "^5.3.1",

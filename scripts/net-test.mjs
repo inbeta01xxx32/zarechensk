@@ -139,6 +139,32 @@ group('jitter buffer');
   ok('render time is behind the host', buf.time(10 + 40 / 15) < 10 + 40 / 15 - 0.04);
 }
 
+{
+  // the render delay must be long enough that the buffer never runs dry: that is what stutter is
+  const mk = (st, x) => ({ st, s: [1, 0, 1, x, 0, 0, 0, 0, 0, 'rifle'], v: [], p: [], ev: [] });
+  const buf = new I.Interp();
+  let dry = 0, samples = 0, nextSt = 50;
+  for (let f = 0; f < 300; f++) {
+    const now = 50.4 + f / 60;                       // frames start after a little link delay
+    const arrive = now + ((f * 7) % 9 - 4) / 1000;   // ±4 ms of arrival jitter
+    while (nextSt <= arrive) { buf.push(mk(nextSt, nextSt), arrive); nextSt += 1 / 20; }
+    const smp = buf.at(now);
+    if (smp) { samples++; if (smp.extrapolated) dry++; }
+  }
+  ok('60 fps sampling from 20 Hz snapshots never runs dry', dry === 0 && samples > 290, `${dry} dry of ${samples} samples`);
+  ok('delay adapts to the snapshot interval', near(buf.gap, 1 / 20, 0.002) && buf.delay > buf.gap * 1.3, `gap ${(buf.gap * 1000).toFixed(1)} ms, delay ${(buf.delay * 1000).toFixed(0)} ms`);
+  ok('delay stays inside its window', buf.delay >= 0.055 - 1e-9 && buf.delay <= 0.25 + 1e-9);
+  // a long local stall must not leave the client permanently behind the host
+  const stall = buf;
+  for (let i = 0; i < 60; i++) stall.push(mk(nextSt + i / 20, 0), 60 + i / 20);   // link keeps delivering
+  const behindAt = 62, newest = nextSt + 59 / 20;
+  const before = stall.time(behindAt);
+  ok('a stalled render clock falls behind the newest snapshot', newest - before > 0.5, `${(newest - before).toFixed(2)} s behind`);
+  stall.resync(behindAt, newest);
+  ok('resync snaps the render window to the newest snapshot', near(stall.time(behindAt), newest - stall.delay, 1e-6), `${(newest - stall.time(behindAt)).toFixed(3)} s behind after resync`);
+  ok('resync keeps sampling glued to the stream', !!stall.at(behindAt) && !stall.at(behindAt).extrapolated);
+}
+
 // ─────────────────────────────────────────────────────────── reconciliation
 group('reconciliation');
 {

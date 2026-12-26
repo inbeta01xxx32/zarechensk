@@ -8,8 +8,8 @@
 
 export const PROTO = 1;
 /** Snapshot rate, inputs per second, and the interpolation window in seconds. */
-export const SNAP_HZ = 15, INPUT_HZ = 20;
-export const INTERP_MIN = 0.055, INTERP_MAX = 0.26;
+export const SNAP_HZ = 20, INPUT_HZ = 25;
+export const INTERP_MIN = 0.055, INTERP_MAX = 0.25;
 /** Flat record strides. Keep these in sync with `packSnapshot` / `read*` below. */
 export const S_SOLDIER = 10, S_VEHICLE = 10, S_PLAYER = 10;
 
