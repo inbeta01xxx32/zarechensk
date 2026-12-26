@@ -37,7 +37,12 @@ const OD = 0x4b4f36;
 // the bundled placeholder atlas turned the PKM into a flat yellow slab. Bake a dark parkerised
 // gunmetal from the mesh's vertex colours instead - no map, no UV soup.
 const realMaterial = (m: THREE.MeshStandardMaterial, key: string) => {
-  if (key === 'atlas') return fx(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x4a4d44, metalness: 0.62, roughness: 0.56 }), { key: 'gun', snow: 0, wet: 0.4 });
+  // The AK-74M / PKM ship UVs for the pack's own 1K atlas, which the repository does not have, so their
+  // colour comes from the mesh: COLOR_0 is crevice shading (0.38 in the recesses, 1.0 on outer surfaces)
+  // and this tint is the steel it multiplies. It used to be 0x4a4d44, which put every surface under 0.12
+  // and read as one dead grey — the whole rifle looked untextured. Only this material is touched; every
+  // other weapon keeps its own texture and material exactly as it was.
+  if (key === 'atlas') return fx(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xa8ad97, metalness: 0.66, roughness: 0.48 }), { key: 'gun', snow: 0, wet: 0.4 });
   const out = fx(m.clone(), { key, snow: 0, wet: 0.35 }); out.color.set(0xffffff);
   return out;
 };

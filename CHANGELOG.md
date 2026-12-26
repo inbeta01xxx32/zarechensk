@@ -1,5 +1,21 @@
 # Changelog
 
+## Round 8 — the broad material change is reverted; AK-74M and PKM only
+
+The previous attempt rebuilt the materials for five weapons and, in doing so, changed the look of guns that
+were fine. It is reverted in full: every model file, texture and material is byte-identical to the state
+before it (the three weapon GLBs and the texture directory were compared against the earlier commit), so the
+SVD, PM, RPG, Mosin, AKM, PG-7V and every prop render exactly as they did.
+
+The actual defect was narrower than I first thought: **only the AK-74M and PKM** were flat, because their
+model ships UVs for an atlas the repository does not have and the fallback tint was `0x4a4d44`. Multiplied
+by their `COLOR_0` crevice shading (0.38 in recesses, 1.0 on outer surfaces) that put most of the rifle
+under 0.12 in sRGB — one dead grey.
+
+That tint is now `0xa8ad97` at metalness 0.66 / roughness 0.48, so the receivers, barrels and the belt box
+read as parkerised steel again while the baked shading still darkens the recesses. One line, one material,
+nothing else touched. The low-poly SVD carried by infantry shares this material and brightens with it.
+
 ## Round 6 — campaign fix, records, deeper orders, a sky that moves
 
 ### The campaign stopped at phase 5 of operation 01
