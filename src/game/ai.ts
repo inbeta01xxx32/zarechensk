@@ -22,6 +22,24 @@ export class Soldier implements Target {
 
   /** Riding in a vehicle: hidden inside the hull, moved with it, not a target of its own. */
   inVeh: Vehicle | null = null;
+  /** Set when this body is replicated: the AI is somebody else's job, this one just poses. */
+  netDriven = false; netAvatar = false; netPeer = ''; netName = ''; netAim = 0; netId = 0;
+  private netPrev = V(); private netFirst = true;
+  /** Remote transform straight from the wire (or from the interpolator). */
+  netPlaceNow(x: number, y: number, z: number, yaw: number, crouch: number, prone: number) {
+    this.pos.set(x, y, z); this.yaw = yaw; this.crouch = crouch > 0.5 ? 1 : crouch; this.prone = prone > 0.5 ? 1 : prone;
+    if (this.netFirst) { this.netPrev.copy(this.pos); this.netFirst = false; }
+  }
+  /** Network-driven frame: derive velocity from the transform delta, then animate and stop. */
+  netStep(dt: number) {
+    if (!this.alive) return;
+    this.dist = this.pos.distanceTo(this.g.w.cam.position);
+    if (dt > 0) this.vel.copy(this.pos).sub(this.netPrev).multiplyScalar(1 / dt);
+    this.netPrev.copy(this.pos);
+    this.aim = clamp(this.netAim, -0.9, 0.9); this.pitch = this.netAim;
+    this.animate(dt);
+  }
+  show() { if (!this.alive) { this.alive = true; this.hp = Math.max(1, this.hp); } this.rig.mesh.visible = true; this.rig.gun.visible = true; this.netFirst = true; }
   mount(v: Vehicle) {
     this.inVeh = v; this.dest = null; this.target = null; this.vel.set(0, 0, 0); this.vy = 0; this.wantProne = 0; this.wantCrouch = 1;
     this.rig.mesh.visible = false; this.rig.gun.visible = false; this.pos.copy(v.pos);
@@ -38,6 +56,7 @@ export class Soldier implements Target {
   }
   update(dt: number) {
     const g = this.g; this.frame++; this.marked = Math.max(0, this.marked - dt);
+    if (this.netDriven) { this.netStep(dt); return; }
     // riding: the hull carries him, and he has no eyes or weapon of his own until he is out
     if (this.inVeh) { this.pos.copy(this.inVeh.pos); this.supp = Math.max(0, this.supp - dt * 0.33); this.dist = this.pos.distanceTo(g.w.cam.position); return; }
     this.dist = this.pos.distanceTo(g.w.cam.position); this.supp = Math.max(0, this.supp - dt * 0.33); this.aware = Math.max(0, this.aware - dt * 0.05); this.flinch = Math.max(0, this.flinch - dt * 3); this.reload = Math.max(0, this.reload - dt);
@@ -160,6 +179,8 @@ export class Soldier implements Target {
   /** Give orders now: drops any queued walk so the new order takes effect on the next think. */
   command(o: Order) { this.order = o; this.dest = null; this.think = 0; }
   hurt(dmg: number, p: THREE.Vector3 | null, dir: THREE.Vector3 | null, by: Target | null, part: 'head' | 'body' | 'leg' | 'arm' = 'body') {
+    // a replicated body is the host's to kill: report the round and let the host agree
+    if (this.netDriven && this.g.isClient && p && dir) this.g.net?.pushEvent({ k: 'hit', id: this.id, dmg, x: p.x, y: p.y, z: p.z, dx: dir.x, dy: dir.y, dz: dir.z });
     if (!this.alive) return;
     if (part === 'body' && p) { // lateral offset from the torso centre decides which arm took the round
       const lat = (p.x - this.pos.x) * Math.cos(this.yaw) - (p.z - this.pos.z) * Math.sin(this.yaw); if (Math.abs(lat) > 0.2 && p.y < this.pos.y + 1.3) { part = 'arm'; if (lat > 0) this.armR = true; else this.armL = true; } }
