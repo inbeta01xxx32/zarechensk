@@ -81,6 +81,8 @@ is. Read it like this:
 | high FPS, ping high, "MS BEHIND" growing | the link | check Wi-Fi; on two tabs one machine see below |
 | both fine, occasional jump | a hitch while a wave spawns | it settles; the resync covers the rest |
 
+If the FPS side is the problem, `PERFORMANCE.md` lists what the renderer costs and what to switch off.
+
 **Two windows on one machine share one GPU.** Each tab renders the whole battle, so both run at roughly
 half the frame rate of a single tab. That is the most common cause of "it lags a lot" when testing alone.
 Play the second player from another device for the real experience.
