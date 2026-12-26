@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AUDIO } from './assets';
-import { clamp, dataToBuffer, pick, rand } from './util';
+import { clamp, loadBuffer, pick, rand } from './util';
 import type { Surf } from './phys';
 
 export type GunSound = 'ak' | 'mg' | 'svd' | 'pistol';
@@ -118,7 +118,10 @@ export class Audio {
     this.rev.buffer = ir; this.revIn = c.createGain(); this.revIn.gain.value = 0.5; this.revIn.connect(this.rev); this.rev.connect(this.lp);
     this.ringG = c.createGain(); this.ringG.gain.value = 0; this.ringG.connect(comp);
     this.buf.synth_shot = shotBuffer(c, false); this.buf.synth_shot_big = shotBuffer(c, true); this.buf.synth_boom = boomBuffer(c, 2.6); this.buf.synth_boom_heavy = heavyBoomBuffer(c); this.buf.synth_thud = boomBuffer(c, 0.9); this.buf.synth_nuke = nukeBuffer(c); this.buf.synth_tick = tickBuffer(c); this.buf.synth_tock = tickBuffer(c, true); this.buf.synth_whistle = whistleBuffer(c);
-    const names = Object.keys(AUDIO); let done = 0; await Promise.all(names.map(async k => { try { this.buf[k] = await c.decodeAudioData(dataToBuffer(AUDIO[k])); } catch (e) { console.warn('[audio] decode failed:', k, e); } const f = ++done / names.length; for (const cb of this.progress) cb(f); })); this.ready = true;
+    // Fetch/decode a few at a time: decoding all 71 clips at once blocks the main thread for long enough to be felt.
+    const names = Object.keys(AUDIO); let done = 0, next = 0;
+    const worker = async () => { for (let i = next++; i < names.length; i = next++) { const k = names[i]; try { this.buf[k] = await c.decodeAudioData(await loadBuffer(AUDIO[k])); } catch (e) { console.warn('[audio] decode failed:', k, e); } const f = ++done / names.length; for (const cb of this.progress) cb(f); } };
+    await Promise.all(Array.from({ length: Math.min(6, names.length) }, worker)); this.ready = true;
   }
   /** Create/resume the context from a user gesture. Safe to call on every input event. */
   kick() { if (!this.ctx) { void this.init(() => {}).catch(e => { this.loading = undefined; console.warn('[audio]', e); }); return; } if (this.ctx.state !== 'running') void this.ctx.resume(); }

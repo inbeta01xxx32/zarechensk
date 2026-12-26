@@ -39,7 +39,7 @@ class Input {
 }
 export interface Corpse { rig: Rig; rag: Ragdoll; f: 0 | 1; gun: string; looted: boolean }
 export interface Device extends Target { tag: string; dev: 'jammer' | 'radar'; group: THREE.Group; deadT: number }
-export interface Settings { sens: number; fov: number; volume: number; quality: Quality; bob: number; dynRes: boolean; res: number; bright?: number }
+export interface Settings { sens: number; fov: number; volume: number; quality: Quality; /** Let the renderer pick (and keep re-picking) the preset from measured frame cost. */ qualityAuto?: boolean; bob: number; dynRes: boolean; res: number; bright?: number }
 export interface GameConfig { mode: 'campaign' | 'sandbox'; mission?: string; checkpoint?: number; sky: 'overcast' | 'day' | 'dusk' | 'night' | 'mist'; weather: 'clear' | 'rain' | 'snow' | 'fog'; winter: boolean; infinite: boolean; bottomless: boolean; difficulty: number; allies: number; enemies: number; seed: number }
 
 /** A tactical warhead: predicted ring shown on the map, and the rings of effect inside it. Never rationed. */
@@ -83,7 +83,7 @@ export class Game {
     const kick = () => { if (!this.paused) this.audio.kick(); }; addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('touchstart', kick, { passive: true });
   }
   // partial objects are legal: sandbox tools and the harness change one knob at a time
-  settings(s: Partial<Settings>) { if (s.sens != null) this.sens = s.sens; if (s.fov != null) this.fov = s.fov; if (s.bob != null) this.bobK = s.bob; if (s.volume != null) this.audio.setVolume(s.volume); if (s.quality) this.w.setQuality(s.quality); if (s.dynRes != null) this.w.dynRes = s.dynRes; this.w.setRes(s.res ?? 1); this.w.setExposure(s.bright ?? 1); this.w.holdRes(5); }
+  settings(s: Partial<Settings>) { if (s.sens != null) this.sens = s.sens; if (s.fov != null) this.fov = s.fov; if (s.bob != null) this.bobK = s.bob; if (s.volume != null) this.audio.setVolume(s.volume); if (s.qualityAuto) this.w.setQuality(this.w.auto, true); else if (s.quality) this.w.setQuality(s.quality); if (s.dynRes != null) this.w.dynRes = s.dynRes; this.w.setRes(s.res ?? 1); this.w.setExposure(s.bright ?? 1); this.w.holdRes(5); }
   async initAudio(progress: (f: number) => void) { await this.audio.init(progress); this.audio.bed('amb_wind', 0.25); this.audio.bed('amb_battle', 0.1); }
   lock() { try { const r = this.w.gl.domElement.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* touch devices have no pointer lock */ } this.audio.resume(); }
 

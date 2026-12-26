@@ -28,7 +28,7 @@ interface TimerExt { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }
 /** Renderer plus every static system; one instance lives for the whole page session. */
 export class World {
   gl: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(64, 1.6, 0.06, 5200); land = new Land(); phys = new Phys(this.land); terrain!: Terrain; sky!: Sky; flora!: Flora; fx = new Effects(this.land); build!: Builder; post: Post; q = Q.medium; quality: Quality = 'medium'; auto: Quality = 'medium'; isAuto = true; scale = 1; resScale = 1; far = 1200; dynRes = true; vmFov = 52; exposure = 1; private fr = 0;
-  private ring = new Float32Array(48); private ri = 0; private rn = 0; private acc = 0; private good = 0; private wait = 5; private raised = false; private slow = 0; private ext: TimerExt | null = null; private tq: WebGLQuery | null = null; gpuMs = 0; private ft = 16.7; private inited = false;
+  private ring = new Float32Array(48); private ri = 0; private rn = 0; private acc = 0; private good = 0; private wait = 5; private raised = false; private slow = 0; private menuOn = false; private savedPost: { ao: boolean; bloom: boolean; samples: number } | null = null; private ext: TimerExt | null = null; private tq: WebGLQuery | null = null; gpuMs = 0; private ft = 16.7; private inited = false;
   constructor(canvas: HTMLCanvasElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFSoftShadowMap; this.gl.shadowMap.autoUpdate = false; this.gl.info.autoReset = false; this.gl.toneMapping = THREE.NoToneMapping; this.post = new Post(this.gl); this.ext = this.gl.getContext().getExtension('EXT_disjoint_timer_query_webgl2') as TimerExt | null;
     addEventListener('resize', () => { if (this.inited) this.resize(); });
@@ -58,16 +58,39 @@ export class World {
   /** Nothing is drawn past the distance at which fog has fully absorbed it. */
   private reach() { const d = 2.4 / (this.scene.fog as THREE.FogExp2).density; this.far = Math.min(this.q.far, d); this.flora.treeFar = Math.min(this.q.trees, d); this.flora.dirty = true; }
   setQuality(q: Quality, force = false) { if (q === this.quality && this.inited && !force) return; this.quality = q; const s = this.q = Q[q]; if (!this.sky) return; this.sky.setShadow(s.shadow, s.sr, s.soft); this.flora.setGrass(s.grass, s.gr); this.flora.shadowR = s.sr; U.uNear.value = s.near; this.post.samples = s.msaa; this.post.compact = !s.hdr; this.post.useAO = s.ao; this.post.useBloom = s.bloom; this.post.bloomN = s.bn; this.post.u.fxaa.value = s.msaa ? 0 : 1; this.fx.quality = s.parts; this.fx.setWeatherCount(s.wx); this.terrain.detail = s.det; this.terrain.setAniso(s.an); this.scale = 1; this.good = 0; this.wait = 5; this.reach(); this.resize(); }
+  /**
+   * Cheap mode for the attract loop behind the main menu.
+   *
+   * The menu used to render the whole battlefield at gameplay quality, at full resolution, with
+   * ambient occlusion, bloom, MSAA and a shadow pass every few frames, at display refresh rate. That
+   * is a lot of GPU for a backdrop nobody is playing on, and it starved the compositor, which is why
+   * the menu — and the rest of the browser — felt sluggish. In this mode the menu gets 62 % of the
+   * pixels, no post-processing and frozen shadows, and the caller caps it at 30 fps.
+   */
+  menu(on: boolean) {
+    if (on === this.menuOn) return;
+    this.menuOn = on; if (!this.sky) return;
+    if (on) {
+      this.savedPost = { ao: this.post.useAO, bloom: this.post.useBloom, samples: this.post.samples };
+      this.post.useAO = false; this.post.useBloom = false; this.post.samples = 0;
+      this.flora.setGrass(0, this.q.gr);
+    } else if (this.savedPost) {
+      this.post.useAO = this.savedPost.ao; this.post.useBloom = this.savedPost.bloom; this.post.samples = this.q.msaa;
+      this.flora.setGrass(this.q.grass, this.q.gr); this.savedPost = null;
+    }
+    this.resize();
+  }
+
   /** Manual render-resolution multiplier (user setting), independent of the dynamic governor. */
   setRes(v: number) { v = Math.max(0.4, Math.min(2, v)); if (Math.abs(v - this.resScale) < 0.001) return; this.resScale = v; this.resize(); }
   /** User brightness multiplier, layered on top of the per-sky photographic exposure. */
   setExposure(v: number) { this.exposure = Math.max(0.3, Math.min(2.2, v)); if (this.sky) this.post.u.ex.value = SKIES[this.sky.id].exp * this.exposure; }
-  resize() { const c = this.gl.domElement, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight; const d = Math.min(devicePixelRatio || 1, 2), px = w * h * d * d; const pr = d * Math.min(1, Math.sqrt(this.q.mp * 1e6 / px)) * this.scale * this.resScale; this.gl.setPixelRatio(1); const W = Math.max(320, Math.round(w * pr)), H = Math.max(180, Math.round(h * pr)); if (this.post.rt && this.post.w === W && this.post.h === H && this.post.rt.samples === this.post.samples) return; this.gl.setSize(W, H, false); this.post.resize(W, H); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
+  resize() { const c = this.gl.domElement, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight; const d = Math.min(devicePixelRatio || 1, 2), px = w * h * d * d; const pr = d * Math.min(1, Math.sqrt(this.q.mp * 1e6 / px)) * this.scale * this.resScale * (this.menuOn ? 0.62 : 1); this.gl.setPixelRatio(1); const W = Math.max(320, Math.round(w * pr)), H = Math.max(180, Math.round(h * pr)); if (this.post.rt && this.post.w === W && this.post.h === H && this.post.rt.samples === this.post.samples) return; this.gl.setSize(W, H, false); this.post.resize(W, H); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
   /** Resolution governor driven by delivered frame intervals (plus GPU timers where the browser exposes them). */
   govern(ms: number) {
     if (ms > 220 || ms <= 0) return; this.ft += (ms - this.ft) * 0.07; this.ring[this.ri] = ms; this.ri = (this.ri + 1) % 48; this.rn = Math.min(48, this.rn + 1); this.acc += ms; if (!this.dynRes || this.acc < 800 || this.rn < 12) return; this.acc = 0;
     const p = Float32Array.from(this.ring.subarray(0, this.rn)).sort()[Math.floor(this.rn * 0.6)]; this.rn = this.ri = 0; let s = this.scale;
-    if (p > 19.5) { s *= clamp(Math.sqrt(16 / p), 0.74, 0.94); this.good = 0; if (this.raised) { this.wait = Math.min(90, this.wait * 2); this.raised = false; } this.slow = this.scale < 0.56 && p > 23 ? this.slow + 1 : 0; if (this.isAuto && this.slow > 3 && this.quality !== 'low') { this.slow = 0; this.setQuality(TIERS[TIERS.indexOf(this.quality) - 1]); return; } }
+    if (p > 19.5) { s *= clamp(Math.sqrt(16 / p), 0.74, 0.94); this.good = 0; if (this.raised) { this.wait = Math.min(90, this.wait * 2); this.raised = false; } this.slow = this.scale < 0.8 && p > 23 ? this.slow + 1 : 0; if (this.isAuto && this.slow > (this.scale < 0.6 ? 1 : 3) && this.quality !== 'low') { this.slow = 0; this.setQuality(TIERS[TIERS.indexOf(this.quality) - 1]); return; } }
     else if (p < 17.6 && s < 1) { this.good += 0.8; if (this.gpuMs > 0 && this.ext ? this.gpuMs < 10.5 && this.good > 1.5 : this.good > this.wait) { s *= 1.09; this.good = 0; this.raised = true; } }
     s = clamp(s, 0.5, 1); if (Math.abs(s - this.scale) > 0.025) { this.scale = s; this.resize(); }
   }
@@ -79,7 +102,7 @@ export class World {
   /** Suspends the adaptive governor for a few seconds (used while the user is setting resolution manually). */
   holdRes(sec = 4) { this.acc = -sec * 1000; }
   render(dt: number, focus: THREE.Vector3) {
-    U.uTime.value += dt; this.cam.updateMatrixWorld(); const f = this.fwd.set(0, 0, -1).applyQuaternion(this.cam.quaternion); U.uVM.value = Math.tan(this.cam.fov * Math.PI / 360) / Math.tan(this.vmFov * Math.PI / 360); this.sky.update(focus, f); this.terrain.update(this.cam.position, 1.4); this.flora.update(this.cam, dt); this.fr++; if (this.fr % 10 === 1) this.build.cull(this.cam.position, this.far, this.q.sr); this.fx.flush(dt, (x, z, y) => this.phys.floor(x, z, y, 0.3)); this.gl.shadowMap.needsUpdate = this.fr % this.q.every === 0 || this.fr < 4; this.gl.info.reset(); this.post.u.time.value = U.uTime.value % 100;
+    U.uTime.value += dt; this.cam.updateMatrixWorld(); const f = this.fwd.set(0, 0, -1).applyQuaternion(this.cam.quaternion); U.uVM.value = Math.tan(this.cam.fov * Math.PI / 360) / Math.tan(this.vmFov * Math.PI / 360); this.sky.update(focus, f); this.terrain.update(this.cam.position, 1.4); this.flora.update(this.cam, dt); this.fr++; if (this.fr % 10 === 1) this.build.cull(this.cam.position, this.far, this.q.sr); this.fx.flush(dt, (x, z, y) => this.phys.floor(x, z, y, 0.3)); this.gl.shadowMap.needsUpdate = this.menuOn ? this.fr % 60 === 1 || this.fr < 4 : this.fr % this.q.every === 0 || this.fr < 4; this.gl.info.reset(); this.post.u.time.value = U.uTime.value % 100;
     this.poll(); const gl = this.gl.getContext() as WebGL2RenderingContext, q = this.ext && !this.tq ? gl.createQuery() : null; if (q) { gl.beginQuery(this.ext!.TIME_ELAPSED_EXT, q); this.tq = q; } this.post.render(this.scene, this.cam); if (q) gl.endQuery(this.ext!.TIME_ELAPSED_EXT);
   }
 }
