@@ -69,7 +69,7 @@ export class Soldier implements Target {
   private decide() {
     const g = this.g, o = this.order;
     // a warhead is on the way and this man is inside the ring: drop everything and run outward
-    const nk = g.nukeThreat(this.pos);
+    const nk = g.blastThreat(this.pos);
     if (nk) {
       this.target = null; this.supp = 0; this.wantProne = 0; this.wantCrouch = 0;
       if (!this.dest || this.dest.distanceTo(this.pos) < 6) { const a = Math.atan2(this.pos.x - nk.x, this.pos.z - nk.z) + rand(-0.5, 0.5); this.go(C.set(this.pos.x + Math.sin(a) * 80, 0, this.pos.z + Math.cos(a) * 80), 3); }

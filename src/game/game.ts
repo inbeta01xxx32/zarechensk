@@ -5,6 +5,7 @@ import { models as assetModels, flatten } from './assets';
 import { Player } from './player';
 import { Soldier, type Role } from './ai';
 import { VEH, Vehicle, type VehKind } from './vehicles';
+import { Missile } from './missile';
 import { CAMERAS, Drone, DRONE, PAYLOADS, type CameraId, type DroneKind, type PayloadId } from './drones';
 import { Ballistics, Projectiles, GUN, type Target } from './combat';
 import { Struct, type StructKind } from './destruction';
@@ -38,8 +39,15 @@ export interface Device extends Target { tag: string; dev: 'jammer' | 'radar'; g
 export interface Settings { sens: number; fov: number; volume: number; quality: Quality; bob: number; dynRes: boolean; res: number; bright?: number }
 export interface GameConfig { mode: 'campaign' | 'sandbox'; mission?: string; checkpoint?: number; sky: 'overcast' | 'day' | 'dusk' | 'night' | 'mist'; weather: 'clear' | 'rain' | 'snow' | 'fog'; winter: boolean; infinite: boolean; bottomless: boolean; difficulty: number; allies: number; enemies: number; seed: number }
 
-/** A tactical warhead: predicted ring shown on the map, and the rings of effect inside it. */
-export const NUKE = { r: 420, kill: 190, hot: 300, inj: 560, cd: 120 };
+/** A tactical warhead: predicted ring shown on the map, and the rings of effect inside it. Never rationed. */
+export const NUKE = { r: 420, kill: 190, hot: 300, inj: 560, cd: 0 };
+/** The three things the special-weapon rack can put on a coordinate. */
+export type StrikeMode = 'nuke' | 'icbm' | 'cruise';
+export const STRIKE: Record<StrikeMode, { label: string; short: string; r: number; info: string }> = {
+  nuke: { label: 'Tactical nuclear warhead', short: 'NUCLEAR', r: 420, info: 'Airburst to ground burst. Total destruction to 190 m, casualties to 560 m. Leaves a crater, fires and a smoke column for minutes.' },
+  icbm: { label: 'Ballistic MIRV salvo', short: 'ICBM', r: 120, info: 'Four independently targeted re-entry vehicles falling near-vertical on the aim point. Under ten seconds from release to impact.' },
+  cruise: { label: 'Cruise missile salvo', short: 'CRUISE', r: 90, info: 'Four terrain-following missiles running in low from off-map. Visible the whole way in: watch the trails cross the horizon.' },
+};
 
 export class Game {
   input: Input; audio = new Audio(); player: Player; bul: Ballistics; projs: Projectiles; soldiers: Soldier[] = []; vehicles: Vehicle[] = []; drones: Drone[] = []; devices: Device[] = []; rags: Corpse[] = []; structs: Struct[] = []; private shrap: { p: THREE.Vector3; v: THREE.Vector3; life: number; dmg: number; by: Target | null }[] = []; mission: Mission | null = null; cfg!: GameConfig;
@@ -58,7 +66,7 @@ export class Game {
   time = 0; running = false; paused = false; dead = false; victory = false; piloting: Drone | null = null; availableDrones: DroneKind[] = ['fpv', 'fiber', 'recon', 'bomber']; infinite = true; bottomless = false; god = false; noclip = false; aiErr = 1; dmgK = 1; sight = 330; night = false; sens = 1; fov = 78; bobK = 1; checkpoint = 0; stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, start: 0 };
   private shared: ({ p: THREE.Vector3; t: number } | null)[] = [null, null]; private smokes: { p: THREE.Vector3; t: number; k: number }[] = []; private fires: { p: THREE.Vector3; t: number; s: number }[] = [];
   // ── strategic strike
-  nukeArm = false; nukePoint: THREE.Vector3 | null = null; nukeT = -1; nukeCd = 0; nukeFlash = 0; panic = 0; private nukeBeep = 0; private warBed = 1; private nukeCloud: { p: THREE.Vector3; t: number } | null = null; private nukeColT = 0;
+  nukeArm = false; nukePoint: THREE.Vector3 | null = null; nukeT = -1; nukeCd = 0; nukeFlash = 0; panic = 0; strikeMode: StrikeMode = 'nuke'; strikes: Missile[] = []; shot = 0; private nukeBeep = 0; private warBed = 1; private nukeCloud: { p: THREE.Vector3; t: number } | null = null; private nukeColT = 0;
   marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
   constructor(public w: World) {
     this.input = new Input(w.gl.domElement); this.player = new Player(this); this.player.init(); this.bul = new Ballistics(this); this.projs = new Projectiles(this); w.scene.add(this.supplyGroup);
@@ -82,6 +90,7 @@ export class Game {
     for (const r of this.rags) { this.w.scene.remove(r.rig.mesh, r.rig.gun); r.rig.skel.dispose(); } this.rags = []; for (const s of this.structs) s.remove(); this.structs = []; this.shrap.length = 0; this.bul.clear(); this.projs.clear(); this.marks = []; this.artyQueue = []; this.smokes = []; this.fires = []; this.piloting = null; this.coverGrid.clear(); this.shared = [null, null]; this.audio.stopAll(); this.supplyGroup.clear(); this.supply = []; this.missionSpawned.clear(); this.playerBody = null; this.deathT = 0; this.w.fx.resetDecals();
     // a fresh battle starts with a safed warhead and a clear screen
     this.nukeArm = false; this.nukePoint = null; this.nukeT = -1; this.nukeCd = 0; this.nukeFlash = 0; this.nukeCloud = null; this.panic = 0; this.w.post.u.white.value = 0;
+    for (const m of this.strikes) m.dispose(); this.strikes = []; this.strikeMode = 'nuke'; this.shot = 0;
   }
   dispose() { this.running = false; cancelAnimationFrame(this.raf); this.resetWorld(); this.audio.stopAll(); }
 
@@ -257,26 +266,33 @@ export class Game {
   callArty() {
     const m = this.marks.find(x => x.id === this.selectedMark) ?? this.marks[this.marks.length - 1]; if (!m) { this.msg('No marked target. Use recon + G first', 'warn'); return; } if (this.cfg.mode === 'campaign' && !this.mission?.def.arty) { this.msg('No battery available in this operation', 'warn'); return; } if (this.artyCd > 0) { this.msg(`Battery reloading · ${Math.ceil(this.artyCd)} s`, 'warn'); return; } this.artyCd = this.infinite ? 22 : 75; for (let i = 0; i < 6; i++) this.artyQueue.push({ p: m.p.clone().add(V(gauss() * 11, 0, gauss() * 11)), t: 5.5 + i * 0.85, f: 0 }); this.msg(`Fire mission: six 152 mm rounds, grid ${this.gridRef(m.p)}. Splash in 6 seconds.`, 'radio', 5); this.audio.play('squelch', { bus: 'ui', gain: 0.8 }); this.mission?.event('arty'); this.stats.score += 25;
   }
-  // ───────────────────────────── nuclear release
-  /** Arm the warhead; the map then decides where it lands. */
+  // ───────────────────────────── special weapons
+  /** Arm a canister: the map then decides where it lands. Nothing here is rationed. */
+  setStrikeMode(m: StrikeMode) {
+    if (this.strikeMode === m && this.nukeArm) { this.nukeArm = false; this.msg(`${STRIKE[m].label} safed`, 'info', 2); return; }
+    this.strikeMode = m; this.nukeArm = true;
+    this.msg(`${STRIKE[m].label} selected · click the map to place the aim point`, 'warn', 4);
+    this.audio.play('click', { bus: 'ui', gain: 0.6 });
+  }
   armNuke() {
-    if (this.nukeCd > 0) { this.msg(`Warhead reloading · ${Math.ceil(this.nukeCd)} s`, 'warn', 3); return; }
+    const m = this.strikeMode;
     this.nukeArm = !this.nukeArm;
-    if (!this.nukeArm) { this.nukePoint = null; this.nukeT = -1; this.msg('Warhead safed', 'info', 2); }
-    else this.msg('Warhead armed · click the map to place the aim point', 'warn', 4);
-    this.audio.play('click', { bus: 'ui', gain: 0.7, rate: 1.05 });
+    if (!this.nukeArm) { this.nukePoint = null; this.nukeT = -1; this.msg(`${STRIKE[m].label} safed`, 'info', 2); }
+    else this.msg(`${STRIKE[m].label} armed · click the map to place the aim point`, 'warn', 4);
+    this.audio.play('click', { bus: 'ui', gain: 0.6 });
   }
   setNukePoint(x: number, z: number) {
     if (!this.nukeArm || this.nukeT > 0) return;
     const p = this.nukePoint = V(x, this.w.land.h(x, z), z);
-    const inside = this.soldiers.filter(s => s.alive && s.pos.distanceTo(p) < NUKE.r).length;
-    this.msg(`Aim point ${this.gridRef(p)} · blast ring ${NUKE.r} m · ${inside} personnel inside`, 'warn', 5);
-    this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+    const inside = this.soldiers.filter(s => s.alive && s.pos.distanceTo(p) < STRIKE[this.strikeMode].r).length;
+    this.msg(`Aim point ${this.gridRef(p)} · ${STRIKE[this.strikeMode].label} · ${inside} personnel inside`, 'warn', 5);
+    this.audio.play('squelch', { bus: 'ui', gain: 0.5 });
   }
-  /** Start the countdown. Zero means "as soon as the pilot is clear". */
+  /** Start the countdown. Zero means "as soon as the operator is clear". */
   startNuke(seconds: number) {
     if (!this.nukePoint) { this.msg('Place the aim point on the map first', 'warn', 3); return; }
     if (this.nukeT > 0) return;
+    this.strikeMode = 'nuke';
     this.nukeT = Math.max(0.5, seconds); this.nukeBeep = 99;
     // the whole battlefield stops shooting: everyone inside the ring is running, everyone outside is watching
     this.warBed = this.audio.war; this.panic = Math.max(this.panic, this.nukeT + 20); this.audio.war = 0;
@@ -286,12 +302,79 @@ export class Game {
   nukeNow() { this.startNuke(4); }
   abortNuke() {
     if (this.nukeT > 0) { this.nukeT = -1; this.msg('Release aborted · warhead safed', 'good', 3); this.panic = Math.min(this.panic, 4); return; }
-    this.nukeArm = false; this.nukePoint = null; this.msg('Warhead safed', 'info', 2);
+    this.nukeArm = false; this.nukePoint = null; this.msg('Safed', 'info', 2);
   }
-  /** Pending detonation a soldier should be running from, or null when there is nothing to run from. */
-  nukeThreat(p: THREE.Vector3) { const n = this.nukePoint; return this.nukeT > 0 && n && p.distanceTo(n) < NUKE.r + 70 ? n : null; }
+  /**
+   * Fire the selected canister. The nuclear one has a countdown; the ballistic and cruise salvos are
+   * launched at once and take their own time to arrive, which is the countdown you watch in the sky.
+   */
+  launchStrike() {
+    const p = this.nukePoint; if (!p) { this.msg('Place the aim point on the map first', 'warn', 3); return; }
+    if (this.strikeMode !== 'nuke' && this.strikes.length > 20) { this.msg('Airspace saturated · wait for impact', 'warn', 3); return; }
+    if (this.strikeMode === 'nuke') { this.nukeNow(); return; }
+    if (this.strikeMode === 'icbm') this.launchICBM(p); else this.launchCruise(p);
+  }
+  /** Four MIRV re-entry vehicles on a near-vertical descent onto the aim point. */
+  launchICBM(p: THREE.Vector3) {
+    const n = 4;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.28 + rand(0.5), spread = i === 0 ? 0 : rand(18, 46);
+      const t = V(p.x + Math.cos(a) * spread, 0, p.z + Math.sin(a) * spread); t.y = this.w.land.h(t.x, t.z);
+      const from = V(t.x + rand(-300, 300), t.y + rand(1500, 1900), t.z + rand(-300, 300));
+      this.strikes.push(new Missile(this, 'icbm', t, from, rand(235, 290), 16));
+    }
+    this.nukeArm = false; this.nukePoint = null;
+    this.radio(`Ballistic release confirmed. ${n} re-entry vehicles on the aim point. Impact in under ten seconds.`);
+    this.audio.play('launch', { bus: 'ui', gain: 0.5, rate: 0.55 });
+    this.mission?.event('nuke', 'icbm');
+  }
+  /** Four cruise missiles running in low from the map edge, terrain-hugging to the point. */
+  launchCruise(p: THREE.Vector3) {
+    const n = 4;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.28 + 0.6, spread = i === 0 ? 0 : rand(10, 26);
+      const t = V(p.x + Math.cos(a) * spread, 0, p.z + Math.sin(a) * spread); t.y = this.w.land.h(t.x, t.z);
+      const back = 2400 + i * 260, start = V(t.x + Math.cos(a + 2.2) * back, 0, t.z + Math.sin(a + 2.2) * back);
+      start.y = this.w.land.h(start.x, start.z) + rand(70, 130);
+      this.strikes.push(new Missile(this, 'cruise', t, start, 235, 11));
+    }
+    this.nukeArm = false; this.nukePoint = null;
+    this.radio('Cruise salvo away. Four missiles inbound, terrain-following. Impact in under twenty seconds.');
+    this.audio.play('launch', { bus: 'ui', gain: 0.45, rate: 0.8 });
+    this.mission?.event('nuke', 'cruise');
+  }
+  /** Anything incoming a soldier should be running from, or null. */
+  blastThreat(p: THREE.Vector3) {
+    const n = this.nukePoint;
+    if (this.nukeT > 0 && n && p.distanceTo(n) < NUKE.r + 70) return n;
+    for (const m of this.strikes) if (m.alive && m.eta < 8 && p.distanceTo(m.target) < 75) return m.target;
+    return null;
+  }
   /** Nobody fires while this is true: the countdown and the minutes after the flash. */
   get ceasefire() { return this.panic > 0; }
+  /** Fires are public so ordnance can seed them. */
+  addFire(p: THREE.Vector3, t: number, s: number) { this.fires.push({ p: p.clone(), t, s }); }
+
+  /** Save the current frame as a PNG into the browser's download folder. */
+  screenshot() { this.shot = 1; }
+  private capture() {
+    this.shot = 0;
+    const gl = this.w.gl.domElement;
+    try {
+      const c = document.createElement('canvas'); c.width = gl.width; c.height = gl.height;
+      const x = c.getContext('2d')!; x.drawImage(gl, 0, 0);
+      // burnt-in slate: the file has to identify itself once it is on disk
+      const h = c.height, pad = Math.round(h * 0.022), fs = Math.max(11, Math.round(h * 0.019));
+      x.font = `${fs}px "PT Mono", monospace`; x.textBaseline = 'bottom';
+      const line = `ZARECHENSK · ${this.cfg.mission?.toUpperCase() ?? this.cfg.mode.toUpperCase()} · ${this.gridRef(this.player.pos)} · T+${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`;
+      x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, h - fs - pad * 2, Math.min(c.width, x.measureText(line).width + pad * 2), fs + pad * 2);
+      x.fillStyle = 'rgba(232,236,226,.92)'; x.fillText(line, pad, h - pad);
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `zarechensk-${stamp}.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+      this.msg('Screenshot saved to downloads', 'good', 3);
+    } catch { this.msg('Screenshot failed', 'warn', 3); }
+  }
 
   detonateNuke() {
     const p = this.nukePoint; if (!p) return;
@@ -436,18 +519,19 @@ export class Game {
   private frame = (now: number) => {
     if (!this.running) return; this.raf = requestAnimationFrame(this.frame); const raw = (now - this.last) / 1000; this.last = now; const dt = Math.min(0.05, Math.max(0.0001, raw)); const t0 = performance.now();
     if (!this.paused && !this.victory) this.update(this.dead ? dt * 0.35 : dt); else { this.audio.listen(this.w.cam, 0); }
-    this.w.render(this.paused ? 0 : dt, this.player.pos); this.w.govern(performance.now() - t0); this.hudT -= dt; if (this.hudT <= 0) { this.hudT = 0.085; this.updateHud(); this.onHud?.(); }
+    this.w.render(this.paused ? 0 : dt, this.player.pos); if (this.shot) this.capture(); this.w.govern(performance.now() - t0); this.hudT -= dt; if (this.hudT <= 0) { this.hudT = 0.085; this.updateHud(); this.onHud?.(); }
   };
   private update(dt: number) {
     this.time += dt; const I = this.input; this.artyCd = Math.max(0, this.artyCd - dt); this.shakeV *= Math.exp(-dt * 7); this.hitT = Math.max(0, this.hitT - dt);
     // nuclear release: countdown, the flash bloom, the ceasefire, and the smoke column afterwards
-    if (this.nukeT > 0) { this.nukeT -= dt; const sec = Math.ceil(this.nukeT); if (sec <= 10 && sec !== this.nukeBeep) { this.nukeBeep = sec; if (sec > 0) this.audio.play('synth_beep', { bus: 'ui', gain: sec <= 3 ? 0.85 : 0.6 }); } if (this.nukeT <= 0) this.detonateNuke(); }
+    if (this.nukeT > 0) { this.nukeT -= dt; const sec = Math.ceil(this.nukeT); if (sec <= 10 && sec !== this.nukeBeep) { this.nukeBeep = sec; if (sec > 0) this.audio.play(sec % 2 ? 'synth_tick' : 'synth_tock', { bus: 'ui', gain: sec <= 3 ? 0.85 : 0.62 }); } if (this.nukeT <= 0) this.detonateNuke(); }
     if (this.nukeCd > 0) this.nukeCd = Math.max(0, this.nukeCd - dt);
     if (this.panic > 0) { this.panic = Math.max(0, this.panic - dt); if (this.panic === 0) this.audio.war = this.warBed; }
+    for (const m of [...this.strikes]) m.update(dt); this.strikes = this.strikes.filter(m => m.alive);
     this.nukeFlash = Math.max(0, this.nukeFlash - dt * 1.15); this.w.post.u.white.value = clamp(this.nukeFlash * this.nukeFlash * 1.1, 0, 1);
     if (this.nukeCloud) this.nukeColumn(dt);
     if (I.hit('Digit8')) this.launchDrone(); if (I.hit('Digit9') && !this.piloting) { const L = ['fpv', 'fiber', 'recon', 'bomber'] as DroneKind[]; this.setDroneCfg({ airframe: L[(L.indexOf(this.droneCfg.airframe) + 1) % 4] }); this.msg(`Drone selected: ${DRONE[this.droneCfg.airframe].name} · ${PAYLOADS[this.droneCfg.payload].name}`, 'info', 2.5); }
-    if (I.hit('KeyF')) this.interact(); if (I.hit('KeyN') && !this.piloting) { this.nvg = !this.nvg; this.w.post.u.mode.value = this.nvg ? View.NVG : View.Normal; }
+    if (I.hit('F2') || I.hit('PrintScreen')) this.screenshot(); if (I.hit('KeyF')) this.interact(); if (I.hit('KeyN') && !this.piloting) { this.nvg = !this.nvg; this.w.post.u.mode.value = this.nvg ? View.NVG : View.Normal; }
     if (I.hit('KeyZ') && this.piloting) {
       const d = this.piloting, hasHead = CAMERAS[d.camBay].thermal;
       if (hasHead) { d.thermal = !d.thermal; U.uThermal.value = d.thermal ? 1 : 0; this.w.post.u.mode.value = d.thermal ? View.Thermal : d.type === 'recon' || d.type === 'bomber' ? View.Recon : View.FPV; }
@@ -514,7 +598,8 @@ export class Game {
       droneCfg: this.droneCfg,
       res: [this.w.post.w, this.w.post.h], arty: this.artyCd, audio: this.audio.status(), deathWhy: this.deathWhy, nvg: this.nvg, god: this.god, interact: this.interactHint, mode: this.cfg.mode, checkpoint: this.checkpoint, mission: m?.def.name, phase: m ? m.index + 1 : 0, phases: m?.def.phases.length,
       // strategic strike state for the map panel and the countdown banner
-      nukeArm: this.nukeArm, nukeT: this.nukeT, nukeCd: this.nukeCd, nukeR: NUKE.r, nukePoint: this.nukePoint ? [this.nukePoint.x, this.nukePoint.z] : null, nukeGrid: this.nukePoint ? this.gridRef(this.nukePoint) : null, flash: this.nukeFlash, ceasefire: this.ceasefire,
+      nukeArm: this.nukeArm, nukeT: this.nukeT, nukeCd: this.nukeCd, nukeR: STRIKE[this.strikeMode].r, strikeMode: this.strikeMode,
+      inbound: this.strikes.length, inboundEta: this.strikes.reduce((a, m) => Math.min(a, m.eta), 99), inboundKind: this.strikes[0]?.kind ?? null, nukePoint: this.nukePoint ? [this.nukePoint.x, this.nukePoint.z] : null, nukeGrid: this.nukePoint ? this.gridRef(this.nukePoint) : null, flash: this.nukeFlash, ceasefire: this.ceasefire,
     };
     this.w.post.u.hurt.value = clamp((100 - p.hp) / 100 * 0.8 + p.hurtT * 0.35, 0, 1); this.w.post.u.supp.value = p.supp;
     // enemy fire direction indicators
@@ -537,7 +622,9 @@ export class Game {
     for (const v of this.vehicles) if (v.alive && (full || v.marked > 0 || v.f === 0)) { const [x, y] = xy(v.pos.x, v.pos.z); ctx.fillStyle = v.f ? '#e46a5a' : '#8fd3e8'; ctx.fillRect(x - 3, y - 3, 6, 6); }
     for (const m of this.marks) { const [x, y] = xy(m.p.x, m.p.z); ctx.strokeStyle = '#f2cf6a'; ctx.lineWidth = 1.5; ctx.strokeRect(x - 5, y - 5, 10, 10); }
     for (const c of this.cmdMarks) { const [x, y] = xy(c.x, c.z); ctx.strokeStyle = c.kind === 'attack' ? '#e0584a' : '#7fd1ff'; ctx.lineWidth = 2; ctx.beginPath(); if (c.kind === 'attack') { ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); } else ctx.arc(x, y, 8, 0, 7); ctx.stroke(); }
-    if (this.nukePoint) { const [x, y] = xy(this.nukePoint.x, this.nukePoint.z); const rr = Math.max(3, full ? NUKE.r / 4096 * W : NUKE.r * W / 380); ctx.save(); ctx.strokeStyle = this.nukeT > 0 ? '#ff5a2a' : '#ffa23d'; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke(); ctx.restore(); }
+    const sR = STRIKE[this.strikeMode].r;
+    for (const m of this.strikes) if (m.alive) { const [x, y] = xy(m.target.x, m.target.z); ctx.strokeStyle = '#c4553f'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4); ctx.stroke(); }
+    if (this.nukePoint) { const [x, y] = xy(this.nukePoint.x, this.nukePoint.z); const rr = Math.max(3, full ? sR / 4096 * W : sR * W / 380); ctx.save(); ctx.strokeStyle = this.nukeT > 0 ? '#ff5a2a' : '#ffa23d'; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke(); ctx.restore(); }
     if (this.selMate?.alive) { const [x, y] = xy(this.selMate.pos.x, this.selMate.pos.z); ctx.strokeStyle = '#ffe36a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.stroke(); }
     const ph = this.mission?.phase; if (ph?.at) { const [x, y] = xy(ph.at[0], ph.at[1]); ctx.strokeStyle = '#d9ed93'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.stroke(); }
     const [px, py] = xy(p.x, p.z); ctx.save(); ctx.translate(px, py); ctx.rotate(-this.player.yaw); tri(0, 0, '#ffffff', full ? 6 : 7); ctx.restore();

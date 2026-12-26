@@ -85,7 +85,7 @@ export class Vehicle implements Target {
   private ai(dt: number) {
     const g = this.g;
     // a warhead is falling on this grid square: point the nose at the horizon and drive
-    const nk = g.nukeThreat(this.pos);
+    const nk = g.blastThreat(this.pos);
     if (nk && !this.path.length) { const dx = this.pos.x - nk.x, dz = this.pos.z - nk.z, d = Math.hypot(dx, dz) || 1; this.order = null; this.taxi = false; this.path = [V(this.pos.x + dx / d * 260, 0, this.pos.z + dz / d * 260)]; }
     if (this.taxi && !this.path.length) { const pp = g.player.pos; this.order = { p: pp.clone(), r: 26 }; }
     this.think -= dt; if (this.think < 0) { this.think = rand(0.5, 0.9); let b: Target | null = null, bs = 1e9; if (this.gun) { const e = this.chest(V()); e.y += 0.9; for (const t of g.targets(this.f)) { if (!t.alive || t.kind === 'air') continue; const d = t.pos.distanceTo(this.pos); if (d > Math.min(g.sight * 1.3, 480) * (t === g.player ? g.player.visibility() : 1)) continue; const s = d * (t.kind === 'veh' ? 0.35 : 1) * (t === this.target ? 0.7 : 1); if (s > bs) continue; if (g.clear(e, t.chest(V()), t)) { b = t; bs = s; } } } if (b) { this.target = b; this.seenT = g.time; } else if (g.time - this.seenT > 8) this.target = null; }

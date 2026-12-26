@@ -1,29 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
-import { NUKE, type Game } from '../game/game';
+import { STRIKE, type Game } from '../game/game';
 export function MapOrders({ game }: { game: Game }) {
   const [mode, setMode] = useState(game.cmdMode);
   const set = (m: 'attack' | 'defend' | 'mount' | 'dismount') => { game.cmdMode = m; setMode(m); };
   return <div className="map-orders"><button className={`btn ${mode === 'attack' ? 'primary' : ''}`} onClick={() => set('attack')}>ATTACK POINT</button><button className={`btn ${mode === 'defend' ? 'primary' : ''}`} onClick={() => set('defend')}>DEFEND POINT</button><button className={`btn ${mode === 'mount' ? 'primary' : ''}`} onClick={() => set('mount')}>MOUNT VEHICLE</button><button className={`btn ${mode === 'dismount' ? 'primary' : ''}`} onClick={() => set('dismount')}>DISMOUNT</button><button className="btn" onClick={() => { game.selMate = null; }}>CLEAR SELECTION</button></div>;
 }
 
-/** Nuclear release: arm, click the map for the aim point, then choose a countdown or a short fuse. */
-export function NukePanel({ game, onDeploy }: { game: Game; onDeploy?: () => void }) {
-  const [, tick] = useState(0); useEffect(() => { const id = setInterval(() => tick(t => t + 1), 150); return () => clearInterval(id); }, []);
-  // read the warhead state live off the game: the HUD snapshot is frozen while the map screen is open
-  const armed = game.nukeArm, pending = game.nukeT > 0, cd = game.nukeCd, pt = game.nukePoint;
+/**
+ * Special weapons. Three canisters, one aim point: pick the munition, click the map, release. Nothing
+ * is rationed. The panel reads live state off the game because the HUD snapshot freezes while the map
+ * screen is open.
+ */
+export function StrikePanel({ game, onDeploy }: { game: Game; onDeploy?: () => void }) {
+  const [, tick] = useState(0); useEffect(() => { const id = setInterval(() => tick(t => t + 1), 200); return () => clearInterval(id); }, []);
+  const mode = game.strikeMode, armed = game.nukeArm, pending = game.nukeT > 0, pt = game.nukePoint;
+  const flying = game.strikes.length, eta = Math.min(99, ...game.strikes.map(m => m.eta));
   const go = (f: () => void) => { f(); tick(t => t + 1); };
-  const launch = (sec: number) => { go(() => game.startNuke(sec)); onDeploy?.(); };
+  const fire = () => { go(() => game.launchStrike()); onDeploy?.(); };
+  const st = STRIKE[mode];
   return <div className={'nuke-panel' + (pending ? ' live' : armed ? ' armed' : '')}>
-    <div className="nuke-head"><b>SPECIAL WEAPON</b><span className="mono">{cd > 0 && !pending ? `RELOAD ${Math.ceil(cd)}s` : pending ? 'RELEASE IN PROGRESS' : armed ? 'ARMED' : 'SAFE'}</span></div>
-    {pending
-      ? <div className="nuke-count"><b>{Math.max(0, game.nukeT).toFixed(1)}</b><span>s TO DETONATION{pt ? ' · GRID ' + game.gridRef(pt) : ''}</span></div>
-      : <div className="nuke-body">
-        <div className="nuke-row"><button className={`btn ${armed ? '' : 'primary'}`} disabled={cd > 0} onClick={() => go(() => game.armNuke())}>{armed ? 'SAFE THE WARHEAD' : 'ARM WARHEAD'}</button>
-          <button className="btn" disabled={!pt || !armed} onClick={() => launch(15)}>COUNTDOWN 15 s</button>
-          <button className="btn danger" disabled={!pt || !armed} onClick={() => launch(4)}>DETONATE</button></div>
-        <div className="nuke-note mono">{armed ? (pt ? `AIM POINT SET · RING ${NUKE.r} m · CLICK MAP TO MOVE IT` : 'CLICK THE MAP TO PLACE THE AIM POINT') : 'WARHEAD SAFED · ARM TO PLAN A STRIKE'}</div>
-      </div>}
-    {(pending || armed) && <button className="btn nuke-abort" onClick={() => go(() => game.abortNuke())}>ABORT</button>}
+    <div className="nuke-head"><b>SPECIAL WEAPON</b><span className="mono">{pending ? 'RELEASE' : flying ? 'IN FLIGHT' : armed ? 'ARMED' : 'SAFE'}</span></div>
+    <div className="nuke-modes">{(['nuke', 'icbm', 'cruise'] as const).map(m => <button key={m} className={mode === m && armed ? 'on' : ''} onClick={() => go(() => game.setStrikeMode(m))}>{STRIKE[m].short}</button>)}</div>
+    <p className="nuke-info">{st.info}</p>
+    <div className="nuke-aim"><span>AIM POINT</span><b>{pt ? `${game.gridRef(pt)} · ${st.r} M` : 'NOT SET'}</b></div>
+    {pending && <div className="nuke-count"><b>{Math.max(0, game.nukeT).toFixed(1)}</b><span>SECONDS TO DETONATION</span></div>}
+    {!pending && flying > 0 && <div className="nuke-count"><b>{flying}</b><span>INBOUND · IMPACT IN {eta.toFixed(0)} S</span></div>}
+    {!pending && flying === 0 && <div className="nuke-row">
+      {mode === 'nuke'
+        ? <><button className="btn" disabled={!pt || !armed} onClick={() => { go(() => game.startNuke(15)); onDeploy?.(); }}>15 S</button>
+          <button className="btn primary" disabled={!pt || !armed} onClick={() => { go(() => game.nukeNow()); onDeploy?.(); }}>IMMEDIATE</button></>
+        : <button className="btn primary" disabled={!pt || !armed} onClick={fire}>RELEASE SALVO</button>}
+      <button className="btn" disabled={!armed && !pending} onClick={() => go(() => game.abortNuke())}>SAFE</button>
+    </div>}
+    {(armed || pending) && !pt && <div className="nuke-abort" style={{ border: 0, color: '#6f7568' }}>CLICK THE MAP TO PLACE THE AIM POINT</div>}
   </div>;
 }
 export function MapCanvas({ game, full = false, onTeleport }: { game: Game; full?: boolean; onTeleport?: (x: number, z: number) => void }) {
