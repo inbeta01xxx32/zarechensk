@@ -54,6 +54,33 @@ function heavyBoomBuffer(c: AudioContext): AudioBuffer {
     return Math.tanh((crack + sub * 1.55 + body + rumble + tick) * 1.25) * 0.96;
   });
 }
+/**
+ * Strategic-yield report. Nothing about a multi-kiloton burst is a bigger grenade: there is a faint
+ * air-crack, then a pressure wave whose fundamental falls from ~50 Hz to under 10 Hz while it lasts,
+ * and the rumble keeps coming for ten seconds because the cloud is still thousands of feet tall.
+ */
+function nukeBuffer(c: AudioContext): AudioBuffer {
+  let p1 = 0, p2 = 0, lp = 0, lp2 = 0, pn = 0; const sr = c.sampleRate;
+  return synth(c, 13, t => {
+    const n = Math.random() * 2 - 1, hp = n - pn; pn = n;
+    const crack = hp * Math.exp(-t * 110) * 1.7;
+    const f1 = 54 * Math.exp(-t * 0.4) + 9, f2 = 34 * Math.exp(-t * 0.26) + 6;
+    p1 += 2 * Math.PI * f1 / sr; p2 += 2 * Math.PI * f2 / sr;
+    const env = Math.min(1, t / 0.01) * (0.5 + 0.5 * Math.exp(-t * 0.7));
+    const sub = (Math.sin(p1) * 0.92 + Math.sin(p2) * 0.64) * env * Math.exp(-t * 0.17);
+    lp += (n - lp) * 0.0062; lp2 += (lp - lp2) * 0.026;
+    const mod = 0.6 + 0.4 * Math.sin(t * 3.1 + Math.sin(t * 0.9) * 3.2);
+    const rumble = lp2 * Math.exp(-t * 0.17) * 6.4 * mod;
+    const body = lp * Math.exp(-t * 1.05) * 2.6;
+    const tick = Math.random() < 0.0015 ? (Math.random() * 2 - 1) * Math.exp(-t * 0.08) * 0.42 : 0;
+    return Math.tanh((crack + sub * 1.9 + body + rumble + tick) * 1.15) * 0.98;
+  });
+}
+/** Countdown tone: one clean, falling beep per second on the run-in. */
+function beepBuffer(c: AudioContext): AudioBuffer {
+  const sr = c.sampleRate; let ph = 0;
+  return synth(c, 0.32, t => { const f = 920 - 300 * Math.min(1, t / 0.28); ph += 2 * Math.PI * f / sr; return Math.sin(ph) * Math.min(1, t / 0.004) * Math.exp(-t * 8) * 0.55; });
+}
 interface Loop { src: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode; p: PannerNode; key: string; pos: THREE.Vector3; base: number; ref: number; rate: number; last: THREE.Vector3; dop: number }
 
 /** WebAudio mixer. Every world sound is delayed by distance / 343 m/s and loses its highs to air absorption. */
@@ -71,7 +98,7 @@ export class Audio {
     this.rev = c.createConvolver(); const n = c.sampleRate * 2.6, ir = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let y = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate; const k = 0.5 * Math.exp(-t * 1.2) + 0.04; y += ((Math.random() * 2 - 1) - y) * k; d[i] = y * Math.exp(-t * 2.5) * (t < 0.03 ? t / 0.03 : 1); } for (const e of [0.11, 0.19, 0.31, 0.47]) { const o = Math.floor((e + ch * 0.017) * c.sampleRate); for (let i = 0; i < 900; i++) d[o + i] += (Math.random() * 2 - 1) * 0.35 * Math.exp(-i / 260) * (1 - e); } }
     this.rev.buffer = ir; this.revIn = c.createGain(); this.revIn.gain.value = 0.5; this.revIn.connect(this.rev); this.rev.connect(this.lp);
     this.ringG = c.createGain(); this.ringG.gain.value = 0; this.ringG.connect(comp);
-    this.buf.synth_shot = shotBuffer(c, false); this.buf.synth_shot_big = shotBuffer(c, true); this.buf.synth_boom = boomBuffer(c, 2.6); this.buf.synth_boom_heavy = heavyBoomBuffer(c); this.buf.synth_thud = boomBuffer(c, 0.9);
+    this.buf.synth_shot = shotBuffer(c, false); this.buf.synth_shot_big = shotBuffer(c, true); this.buf.synth_boom = boomBuffer(c, 2.6); this.buf.synth_boom_heavy = heavyBoomBuffer(c); this.buf.synth_thud = boomBuffer(c, 0.9); this.buf.synth_nuke = nukeBuffer(c); this.buf.synth_beep = beepBuffer(c);
     const names = Object.keys(AUDIO); let done = 0; await Promise.all(names.map(async k => { try { this.buf[k] = await c.decodeAudioData(dataToBuffer(AUDIO[k])); } catch (e) { console.warn('[audio] decode failed:', k, e); } const f = ++done / names.length; for (const cb of this.progress) cb(f); })); this.ready = true;
   }
   /** Create/resume the context from a user gesture. Safe to call on every input event. */
@@ -140,6 +167,23 @@ export class Audio {
     }
     if (far > 0) this.play(pick(['exp_far0', 'exp_far1', 'exp_far2']), { pos, gain: far * clamp((mega ? 1.35 : big ? 1 : 0.55) * (1 - (d - 90) / 2600), 0.08, 1.35), raw: true, rate: mega ? rand(0.6, 0.72) : rand(0.8, 1), wet: 0.25 });
     if (mega) this.farBoom(pos, 0.5, 1.1);
+  }
+  /**
+   * The whole report, layered: pressure front, the low tail behind it, two slap-backs off the hills,
+   * and enough concussion to leave your ears ringing. Distance delay comes from play().
+   */
+  nuke(pos: THREE.Vector3) {
+    if (!this.ctx || this.muted) return;
+    const d = pos.distanceTo(this.ear), ref = 1400;
+    this.play('synth_nuke', { pos, gain: 2.1, ref, wet: 1, prio: true });
+    this.play('synth_boom_heavy', { pos, gain: 1.05, ref, rate: 0.34, delay: 0.1, wet: 1, lp: 620, prio: true });
+    this.play('exp0', { pos, gain: 0.8, ref, rate: 0.4, lp: 3400, wet: 0.85, prio: true });
+    this.play('synth_nuke', { pos, gain: 0.55, ref, rate: 0.64, delay: 2.3, wet: 1, lp: 420 });
+    this.play('synth_nuke', { pos, gain: 0.3, ref, rate: 0.5, delay: 5.8, wet: 1, lp: 260 });
+    if (d < 1500) this.play('synth_boom_heavy', { pos, gain: 0.5, ref, rate: 0.22, delay: 4.5, wet: 0.9, lp: 180 });
+    this.concuss(1.4);
+    this.deaf = Math.max(this.deaf, clamp(0.66 - d / 6000, 0.16, 0.66));
+    this.war = 0;
   }
   /** Temporary threshold shift from blasts. */
   concuss(k: number) { const c = this.ctx; if (!c || !this.ringG || k < 0.18) return; const now = c.currentTime; if (now - this.lastConcuss < 0.25) return; this.lastConcuss = now; if (k > 0.6 && !this.ring) { const o = this.ring = c.createOscillator(); o.frequency.value = 4150; const o2 = this.ring2 = c.createOscillator(); o2.frequency.value = 6230; o.connect(this.ringG); o2.connect(this.ringG); o.start(); o2.start(); } this.deaf = Math.max(this.deaf, clamp(k * 0.6, 0, 0.65)); }

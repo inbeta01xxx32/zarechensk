@@ -4,7 +4,7 @@ import { World, type Quality } from './world';
 import { models as assetModels, flatten } from './assets';
 import { Player } from './player';
 import { Soldier, type Role } from './ai';
-import { Vehicle, type VehKind } from './vehicles';
+import { VEH, Vehicle, type VehKind } from './vehicles';
 import { CAMERAS, Drone, DRONE, PAYLOADS, type CameraId, type DroneKind, type PayloadId } from './drones';
 import { Ballistics, Projectiles, GUN, type Target } from './combat';
 import { Struct, type StructKind } from './destruction';
@@ -38,6 +38,9 @@ export interface Device extends Target { tag: string; dev: 'jammer' | 'radar'; g
 export interface Settings { sens: number; fov: number; volume: number; quality: Quality; bob: number; dynRes: boolean; res: number; bright?: number }
 export interface GameConfig { mode: 'campaign' | 'sandbox'; mission?: string; checkpoint?: number; sky: 'overcast' | 'day' | 'dusk' | 'night' | 'mist'; weather: 'clear' | 'rain' | 'snow' | 'fog'; winter: boolean; infinite: boolean; bottomless: boolean; difficulty: number; allies: number; enemies: number; seed: number }
 
+/** A tactical warhead: predicted ring shown on the map, and the rings of effect inside it. */
+export const NUKE = { r: 420, kill: 190, hot: 300, inj: 560, cd: 120 };
+
 export class Game {
   input: Input; audio = new Audio(); player: Player; bul: Ballistics; projs: Projectiles; soldiers: Soldier[] = []; vehicles: Vehicle[] = []; drones: Drone[] = []; devices: Device[] = []; rags: Corpse[] = []; structs: Struct[] = []; private shrap: { p: THREE.Vector3; v: THREE.Vector3; life: number; dmg: number; by: Target | null }[] = []; mission: Mission | null = null; cfg!: GameConfig;
   droneCfg: { airframe: DroneKind; payload: PayloadId; camera: CameraId } = (() => {
@@ -54,6 +57,8 @@ export class Game {
   loadout: Loadout = readLoadout();
   time = 0; running = false; paused = false; dead = false; victory = false; piloting: Drone | null = null; availableDrones: DroneKind[] = ['fpv', 'fiber', 'recon', 'bomber']; infinite = true; bottomless = false; god = false; noclip = false; aiErr = 1; dmgK = 1; sight = 330; night = false; sens = 1; fov = 78; bobK = 1; checkpoint = 0; stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, start: 0 };
   private shared: ({ p: THREE.Vector3; t: number } | null)[] = [null, null]; private smokes: { p: THREE.Vector3; t: number; k: number }[] = []; private fires: { p: THREE.Vector3; t: number; s: number }[] = [];
+  // ── strategic strike
+  nukeArm = false; nukePoint: THREE.Vector3 | null = null; nukeT = -1; nukeCd = 0; nukeFlash = 0; panic = 0; private nukeBeep = 0; private warBed = 1; private nukeCloud: { p: THREE.Vector3; t: number } | null = null; private nukeColT = 0;
   marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
   constructor(public w: World) {
     this.input = new Input(w.gl.domElement); this.player = new Player(this); this.player.init(); this.bul = new Ballistics(this); this.projs = new Projectiles(this); w.scene.add(this.supplyGroup);
@@ -75,6 +80,8 @@ export class Game {
   resetWorld() {
     for (const s of this.soldiers) s.remove(); this.soldiers = []; for (const v of this.vehicles) v.remove(); this.vehicles = []; for (const d of [...this.drones]) d.remove(); this.drones = []; for (const d of this.devices) this.w.scene.remove(d.group); this.devices = [];
     for (const r of this.rags) { this.w.scene.remove(r.rig.mesh, r.rig.gun); r.rig.skel.dispose(); } this.rags = []; for (const s of this.structs) s.remove(); this.structs = []; this.shrap.length = 0; this.bul.clear(); this.projs.clear(); this.marks = []; this.artyQueue = []; this.smokes = []; this.fires = []; this.piloting = null; this.coverGrid.clear(); this.shared = [null, null]; this.audio.stopAll(); this.supplyGroup.clear(); this.supply = []; this.missionSpawned.clear(); this.playerBody = null; this.deathT = 0; this.w.fx.resetDecals();
+    // a fresh battle starts with a safed warhead and a clear screen
+    this.nukeArm = false; this.nukePoint = null; this.nukeT = -1; this.nukeCd = 0; this.nukeFlash = 0; this.nukeCloud = null; this.panic = 0; this.w.post.u.white.value = 0;
   }
   dispose() { this.running = false; cancelAnimationFrame(this.raf); this.resetWorld(); this.audio.stopAll(); }
 
@@ -102,7 +109,7 @@ export class Game {
   private static WX: Record<string, number> = { clear: 1, rain: 0.8, snow: 0.86, fog: 0.6 };
   /** How well an unaided eye can pick a man out of the ground: sky and weather both cut into it. 1 = clear noon. */
   get sightK() { const c = this.cfg; if (!c) return 1; return clamp((Game.SKY[c.sky] ?? 1) * (Game.WX[c.weather] ?? 1), 0.07, 1); }
-  targets(f: 0 | 1): Target[] { const a: Target[] = []; for (const s of this.soldiers) if (s.alive && s.f !== f) a.push(s); for (const v of this.vehicles) if (v.alive && v.f !== f) a.push(v); for (const d of this.drones) if (!d.gone && d.alive && d.f !== f) a.push(d); for (const d of this.devices) if (d.alive && d.f !== f) a.push(d); for (const s of this.structs) if (s.alive && s.f !== f) a.push(s); if (f === 1 && this.player.alive) a.push(this.player); return a; }
+  targets(f: 0 | 1): Target[] { const a: Target[] = []; for (const s of this.soldiers) if (s.alive && !s.inVeh && s.f !== f) a.push(s); for (const v of this.vehicles) if (v.alive && v.f !== f) a.push(v); for (const d of this.drones) if (!d.gone && d.alive && d.f !== f) a.push(d); for (const d of this.devices) if (d.alive && d.f !== f) a.push(d); for (const s of this.structs) if (s.alive && s.f !== f) a.push(s); if (f === 1 && this.player.alive) a.push(this.player); return a; }
   /** LOS plus soft smoke occlusion; the target itself is not a static collider. */
   clear(a: THREE.Vector3, b: THREE.Vector3, _t?: Target) { if (!this.w.phys.los(a, b)) return false; for (const s of this.smokes) { if (s.t < 3) continue; const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = dx * dx + dy * dy + dz * dz; const k = clamp(((s.p.x - a.x) * dx + (s.p.y - a.y) * dy + (s.p.z - a.z) * dz) / L, 0, 1); const ex = a.x + dx * k - s.p.x, ey = a.y + dy * k - s.p.y, ez = a.z + dz * k - s.p.z; if (ex * ex + ey * ey * 0.3 + ez * ez < s.k * s.k) return false; } return true; }
   alert(s: Soldier, t: Target) {
@@ -120,7 +127,7 @@ export class Game {
   coverNear(p: THREE.Vector3, r: number): THREE.Vector3[] { const out: THREE.Vector3[] = []; for (let x = Math.floor((p.x - r) / 16); x <= (p.x + r) / 16; x++) for (let z = Math.floor((p.z - r) / 16); z <= (p.z + r) / 16; z++) { const a = this.coverGrid.get(`${x}|${z}`); if (a) for (const q of a) if (Math.abs(q.x - p.x) < r && Math.abs(q.z - p.z) < r) out.push(q); } return out; }
   coverTaken(p: THREE.Vector3, self: Soldier) { const a = this.grid.get(this.cgKey(p.x, p.z)); if (!a) return false; for (const s of a) if (s !== self && s.alive && s.pos.distanceToSquared(p) < 2.1) return true; return false; }
   separate(s: Soldier) { const a = this.grid.get(this.cgKey(s.pos.x, s.pos.z)); if (a) for (const o of a) { if (o === s || !o.alive) continue; const dx = s.pos.x - o.pos.x, dz = s.pos.z - o.pos.z, d = Math.hypot(dx, dz); if (d < 0.52 && d > 0.001) { const k = (0.52 - d) * 0.5; s.pos.x += dx / d * k; s.pos.z += dz / d * k; } } for (const v of this.vehicles) if (v.alive) v.push(s.pos, 0.35); }
-  private regrid() { this.grid.clear(); for (const s of this.soldiers) if (s.alive) { const k = this.cgKey(s.pos.x, s.pos.z); let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(s); } }
+  private regrid() { this.grid.clear(); for (const s of this.soldiers) if (s.alive && !s.inVeh) { const k = this.cgKey(s.pos.x, s.pos.z); let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(s); } }
   enemiesNear(p: THREE.Vector3, r: number, f: 0 | 1 = 1) { let n = 0; for (const s of this.soldiers) if (s.alive && s.f === f && Math.hypot(s.pos.x - p.x, s.pos.z - p.z) < r) n++; for (const v of this.vehicles) if (v.alive && v.f === f && Math.hypot(v.pos.x - p.x, v.pos.z - p.z) < r) n++; return n; }
 
   /** Physical bullet/rocket query against soldiers, vehicles, drones and the player. */
@@ -128,7 +135,7 @@ export class Game {
     let best = max, out: { t: number; hit: (dmg: number, p: THREE.Vector3, dir: THREE.Vector3, b: unknown) => void } | null = null;
     const sphere = (cx: number, cy: number, cz: number, r: number) => { const rx = cx - ox, ry = cy - oy, rz = cz - oz, t = rx * dx + ry * dy + rz * dz; if (t < -r || t > best + r) return -1; const d2 = rx * rx + ry * ry + rz * rz - t * t; if (d2 > r * r) return -1; const q = t - Math.sqrt(Math.max(0, r * r - d2)); return q >= 0 && q < best ? q : -1; };
     for (const s of this.soldiers) {
-      if (!s.alive || s === who || s.f === f) continue; const h = s.prone > 0.5 ? 0.45 : 1.75 - s.crouch * 0.42; const rx = s.pos.x - ox, rz = s.pos.z - oz, ry = s.pos.y + h * 0.5 - oy; const tc = rx * dx + ry * dy + rz * dz; if (tc < -1 || tc > best + 1 || rx * rx + ry * ry + rz * rz - tc * tc > 1.3) continue;
+      if (!s.alive || s.inVeh || s === who || s.f === f) continue; const h = s.prone > 0.5 ? 0.45 : 1.75 - s.crouch * 0.42; const rx = s.pos.x - ox, rz = s.pos.z - oz, ry = s.pos.y + h * 0.5 - oy; const tc = rx * dx + ry * dy + rz * dz; if (tc < -1 || tc > best + 1 || rx * rx + ry * ry + rz * rz - tc * tc > 1.3) continue;
       const head = sphere(s.pos.x, s.pos.y + h - 0.08, s.pos.z, 0.14 + pad), chest = sphere(s.pos.x, s.pos.y + h * 0.73, s.pos.z, 0.28 + pad), hip = sphere(s.pos.x, s.pos.y + h * 0.53, s.pos.z, 0.24 + pad), leg = sphere(s.pos.x, s.pos.y + h * 0.25, s.pos.z, 0.23 + pad); const t = head >= 0 ? head : Math.min(...[chest, hip, leg].filter(q => q >= 0)); if (!isFinite(t) || t < 0 || t >= best) continue; const part = head >= 0 ? 'head' : leg >= 0 && chest < 0 && hip < 0 ? 'leg' : 'body'; best = t; out = { t, hit: (d, p, dir, b) => { if (b && (b as { who?: Target }).who === this.player) { this.player.hits++; this.hitmark(!s.alive || s.hp - d * (part === 'head' ? 4 : 0.85) <= 0); } this.w.fx.impact('flesh', p, V(-dx, -dy, -dz), 1); this.w.fx.blood(p, { x: dx, y: dy, z: dz }, part === 'head' ? 1.6 : 1); s.hurt(d, p, dir, who, part); } };
     }
     for (const v of this.vehicles) { if (v === who || v.f === f) continue; const t = v.ray(ox, oy, oz, dx, dy, dz, best, pad); if (t >= 0 && t < best) { best = t; out = { t, hit: (d, p, _dir, b) => { const heat = !b || (b as { pen?: number }).pen === undefined; v.hurt(d, p, who, heat); if (!heat) this.w.fx.impact('metal', p, V(-dx, -dy, -dz), 1); if (who === this.player) { this.player.hits++; if (v.type === 'uaz' || v.type === 'truck' || v.type === 'humvee') this.hitmark(false); } } }; } }
@@ -145,7 +152,7 @@ export class Game {
     // Lethal radius must keep growing with the charge: the old curve flattened (and even shrank) above
     // size 3, so a 100 kg bomb killed less ground than a hand grenade.
     const kill = 2.6 * Math.pow(size, 0.85), inj = kill * 3.1, shrap = kill * 4.5; if (crater) { const r = clamp(1.15 * Math.pow(size, 0.62), 0.6, 6.2); this.w.land.addCrater(p.x, p.z, r, r * 0.34); this.w.terrain.stamp(p.x, p.z, r * 1.8); this.w.flora.dirty = true; }
-    for (const s of this.soldiers) { if (!s.alive) continue; const c = s.chest(V()); const d = c.distanceTo(p); if (d > shrap) continue; const clear = this.w.phys.ray(p.x, p.y + 0.2, p.z, (c.x - p.x) / d, (c.y - p.y - 0.2) / d, (c.z - p.z) / d, Math.max(0.1, d - 0.25)); let dmg = d < kill ? 220 * (1 - d / kill * 0.65) : d < inj ? 90 * (1 - (d - kill) / (inj - kill)) : 0; if (clear) dmg *= 0.12; if (!clear && d < shrap && Math.random() < 0.32 * (1 - d / shrap)) dmg = Math.max(dmg, rand(35, 95)); if (s.pos.y < p.y - 0.8 && d < inj * 1.2) dmg *= 0.35; if (dmg > 0) { if (who === this.player) this.hitmark(s.hp <= dmg); s.hurt(dmg, c, c.clone().sub(p).normalize(), who); } else if (d < inj * 1.5) s.supp = 1; }
+    for (const s of this.soldiers) { if (!s.alive || s.inVeh) continue; const c = s.chest(V()); const d = c.distanceTo(p); if (d > shrap) continue; const clear = this.w.phys.ray(p.x, p.y + 0.2, p.z, (c.x - p.x) / d, (c.y - p.y - 0.2) / d, (c.z - p.z) / d, Math.max(0.1, d - 0.25)); let dmg = d < kill ? 220 * (1 - d / kill * 0.65) : d < inj ? 90 * (1 - (d - kill) / (inj - kill)) : 0; if (clear) dmg *= 0.12; if (!clear && d < shrap && Math.random() < 0.32 * (1 - d / shrap)) dmg = Math.max(dmg, rand(35, 95)); if (s.pos.y < p.y - 0.8 && d < inj * 1.2) dmg *= 0.35; if (dmg > 0) { if (who === this.player) this.hitmark(s.hp <= dmg); s.hurt(dmg, c, c.clone().sub(p).normalize(), who); } else if (d < inj * 1.5) s.supp = 1; }
     for (const r of this.rags) if (!r.rag.asleep) { const d = r.rag.p[0].distanceTo(p); if (d < inj * 1.5) r.rag.blast(p, size * 120); }
     for (const v of this.vehicles) { if (!v.alive) continue; const d = v.chest(V()).distanceTo(p); if (d < inj * 1.8) { let dm = size * 220 / Math.max(2, d * d); if (v.type === 'tank' && d > 2.5) dm *= 0.25; v.hurt(dm, p, who, true); } }
     for (const d of this.drones) if (!d.gone && d.pos.distanceTo(p) < inj * 1.2) d.hurt(200 * (1 - d.pos.distanceTo(p) / (inj * 1.2)), who);
@@ -166,12 +173,15 @@ export class Game {
   droneKilled(by: Target | null) { this.stats.droneKills++; this.stats.score += 150; if (by === this.player) this.msg('HOSTILE DRONE DOWN', 'good', 2); }
   droneGone(d: Drone) { if (this.piloting === d) { this.piloting = null; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.w.post.u.sig.value = 1; this.msg('Drone link closed', 'info', 2); if (this.w?.cam) { this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); } } }
   /** Map orders: click a teammate to select, click ground to send the selected teammate (or the nearby fireteam) to attack or defend. */
-  cmdMode: 'attack' | 'defend' = 'attack'; selMate: Soldier | null = null; cmdMarks: { x: number; z: number; kind: 'attack' | 'defend'; t: number }[] = [];
+  cmdMode: 'attack' | 'defend' | 'mount' | 'dismount' = 'attack'; selMate: Soldier | null = null; cmdMarks: { x: number; z: number; kind: 'attack' | 'defend' | 'mount' | 'dismount'; t: number }[] = [];
   mapClick(x: number, z: number) {
     if (this.dead) return;
+    // an armed warhead owns the map cursor: the next click is the aim point
+    if (this.nukeArm && this.nukeT <= 0) { this.setNukePoint(x, z); return; }
     let mate: Soldier | null = null, bd = 60; for (const s of this.soldiers) if (s.alive && s.f === 0) { const d = Math.hypot(s.pos.x - x, s.pos.z - z); if (d < bd) { bd = d; mate = s; } }
     if (mate) { this.selMate = this.selMate === mate ? null : mate; this.msg(this.selMate ? 'Teammate selected · click ground to order' : 'Teammate deselected', 'radio', 2); this.audio.play('squelch', { bus: 'ui', gain: 0.5 }); return; }
     const kind = this.cmdMode, at = V(x, 0, z); at.y = this.w.land.h(x, z);
+    if (kind === 'mount') { this.orderMount(x, z); return; } if (kind === 'dismount') { this.orderDismount(x, z); return; }
     const sel = this.selMate && this.selMate.alive ? this.selMate : null;
     const team = sel ? [sel] : this.soldiers.filter(s => s.alive && s.f === 0 && s.pos.distanceTo(this.player.pos) < 260);
     if (!team.length) { this.msg('No friendlies in range to order', 'radio', 3); return; }
@@ -247,6 +257,91 @@ export class Game {
   callArty() {
     const m = this.marks.find(x => x.id === this.selectedMark) ?? this.marks[this.marks.length - 1]; if (!m) { this.msg('No marked target. Use recon + G first', 'warn'); return; } if (this.cfg.mode === 'campaign' && !this.mission?.def.arty) { this.msg('No battery available in this operation', 'warn'); return; } if (this.artyCd > 0) { this.msg(`Battery reloading · ${Math.ceil(this.artyCd)} s`, 'warn'); return; } this.artyCd = this.infinite ? 22 : 75; for (let i = 0; i < 6; i++) this.artyQueue.push({ p: m.p.clone().add(V(gauss() * 11, 0, gauss() * 11)), t: 5.5 + i * 0.85, f: 0 }); this.msg(`Fire mission: six 152 mm rounds, grid ${this.gridRef(m.p)}. Splash in 6 seconds.`, 'radio', 5); this.audio.play('squelch', { bus: 'ui', gain: 0.8 }); this.mission?.event('arty'); this.stats.score += 25;
   }
+  // ───────────────────────────── nuclear release
+  /** Arm the warhead; the map then decides where it lands. */
+  armNuke() {
+    if (this.nukeCd > 0) { this.msg(`Warhead reloading · ${Math.ceil(this.nukeCd)} s`, 'warn', 3); return; }
+    this.nukeArm = !this.nukeArm;
+    if (!this.nukeArm) { this.nukePoint = null; this.nukeT = -1; this.msg('Warhead safed', 'info', 2); }
+    else this.msg('Warhead armed · click the map to place the aim point', 'warn', 4);
+    this.audio.play('click', { bus: 'ui', gain: 0.7, rate: 1.05 });
+  }
+  setNukePoint(x: number, z: number) {
+    if (!this.nukeArm || this.nukeT > 0) return;
+    const p = this.nukePoint = V(x, this.w.land.h(x, z), z);
+    const inside = this.soldiers.filter(s => s.alive && s.pos.distanceTo(p) < NUKE.r).length;
+    this.msg(`Aim point ${this.gridRef(p)} · blast ring ${NUKE.r} m · ${inside} personnel inside`, 'warn', 5);
+    this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+  }
+  /** Start the countdown. Zero means "as soon as the pilot is clear". */
+  startNuke(seconds: number) {
+    if (!this.nukePoint) { this.msg('Place the aim point on the map first', 'warn', 3); return; }
+    if (this.nukeT > 0) return;
+    this.nukeT = Math.max(0.5, seconds); this.nukeBeep = 99;
+    // the whole battlefield stops shooting: everyone inside the ring is running, everyone outside is watching
+    this.warBed = this.audio.war; this.panic = Math.max(this.panic, this.nukeT + 20); this.audio.war = 0;
+    this.radio(seconds > 2 ? `Nuclear release authorised. Impact in ${Math.round(seconds)} seconds. Every unit inside the ring is breaking contact.` : 'Nuclear release authorised. Impact imminent.');
+    this.mission?.event('nuke', 'release');
+  }
+  nukeNow() { this.startNuke(4); }
+  abortNuke() {
+    if (this.nukeT > 0) { this.nukeT = -1; this.msg('Release aborted · warhead safed', 'good', 3); this.panic = Math.min(this.panic, 4); return; }
+    this.nukeArm = false; this.nukePoint = null; this.msg('Warhead safed', 'info', 2);
+  }
+  /** Pending detonation a soldier should be running from, or null when there is nothing to run from. */
+  nukeThreat(p: THREE.Vector3) { const n = this.nukePoint; return this.nukeT > 0 && n && p.distanceTo(n) < NUKE.r + 70 ? n : null; }
+  /** Nobody fires while this is true: the countdown and the minutes after the flash. */
+  get ceasefire() { return this.panic > 0; }
+
+  detonateNuke() {
+    const p = this.nukePoint; if (!p) return;
+    p.y = this.w.land.h(p.x, p.z);
+    this.nukeT = -1; this.nukeArm = false; this.nukePoint = null; this.nukeCd = NUKE.cd; this.nukeFlash = 1;
+    this.w.post.u.white.value = 1;
+    this.panic = Math.max(this.panic, 26);
+    // ground: a shallow kilometre-wide dish, scorched ctrl texture, flattened trees
+    this.w.land.addCrater(p.x, p.z, 82, 34); this.w.terrain.stamp(p.x, p.z, 180); this.w.flora.dirty = true;
+    this.w.fx.nuclear(p, NUKE.r); this.audio.nuke(p); this.shake(1);
+    this.nukeCloud = { p: p.clone(), t: 0 };
+    const chest = V(), dir = V();
+    for (const s of this.soldiers) {
+      if (!s.alive) continue; const d = s.pos.distanceTo(p); if (d > NUKE.inj) continue;
+      s.chest(chest); dir.copy(chest).sub(p).normalize();
+      if (d < NUKE.kill) { s.hurt(9999, chest, dir, this.player); continue; }
+      if (d < NUKE.hot) { s.hurt(rand(180, 520) * (1 - (d - NUKE.kill) / (NUKE.hot - NUKE.kill)), chest, dir, this.player); continue; }
+      s.hurt(rand(25, 110) * (1 - (d - NUKE.hot) / (NUKE.inj - NUKE.hot)), chest, dir, this.player); s.supp = 1;
+    }
+    for (const v of this.vehicles) {
+      if (!v.alive) continue; const c = v.chest(V()), d = c.distanceTo(p); if (d > NUKE.inj * 1.15) continue;
+      v.hurt(d < NUKE.kill ? 9999 : d < NUKE.hot ? 700 * (1 - d / NUKE.hot) + 90 : 260 * (1 - d / (NUKE.inj * 1.15)), c, this.player, true);
+    }
+    for (const d of this.drones) if (!d.gone && d.pos.distanceTo(p) < NUKE.hot * 1.2) d.hurt(999, this.player);
+    for (const st of this.structs) { const sd = st.pos.distanceTo(p); if (sd < NUKE.hot * 1.5) st.hurt(sd < NUKE.kill ? 9999 : 800 * (1 - sd / (NUKE.hot * 1.5)), st.pos, this.player, p); }
+    for (const r of this.rags) if (!r.rag.asleep) r.rag.blast(p, 500);
+    // you do not get a front-row seat for free
+    const pd = this.player.pos.distanceTo(p);
+    if (this.player.alive && !this.player.veh) {
+      if (pd < NUKE.kill * 1.2) this.player.hurt(9999, p, null, 'blast');
+      else if (pd < NUKE.hot * 1.3) this.player.hurt(260 * (1 - pd / (NUKE.hot * 1.3)), p, null, 'blast');
+      else if (pd < NUKE.inj) this.player.hurt(45, p, null, 'blast');
+    }
+    // burning ground: fires and wreck smoke for the next few minutes
+    for (let i = 0; i < 30; i++) { const a = rand(6.28), k = rand(12, NUKE.hot * 0.9); this.fires.push({ p: V(p.x + Math.cos(a) * k, 0, p.z + Math.sin(a) * k), t: rand(80, 230), s: rand(1.6, 4.4) }); }
+    this.stats.score += 500; this.msg('NUCLEAR DETONATION · grid ' + this.gridRef(p), 'warn', 9);
+    this.mission?.event('nuke', 'boom');
+  }
+  /** Rising smoke column and embers, kept alive for a couple of minutes after the burst. */
+  private nukeColumn(dt: number) {
+    const c = this.nukeCloud!; c.t += dt; if (c.t > 150) { this.nukeCloud = null; return; }
+    if (c.p.distanceToSquared(this.w.cam.position) > 2600 * 2600) return;
+    this.nukeColT -= dt; if (this.nukeColT > 0) return; this.nukeColT = 0.085;
+    const a = rand(6.28), r0 = rand(0, 20 + Math.min(60, c.t * 0.55)), h = rand(0, 55 + Math.min(210, c.t * 2.4));
+    const k = Math.min(1, c.t / 6);
+    this.w.fx.spawn(Math.random() < 0.55 ? 1 : 0, c.p.x + Math.cos(a) * r0, c.p.y + h, c.p.z + Math.sin(a) * r0,
+      Math.cos(a) * rand(0.3, 3), rand(3, 11), Math.sin(a) * rand(0.3, 3), rand(7, 14), rand(10, 22) * (0.6 + k), rand(36, 105), 0.32, 0.3, 0.28, 0.36, 0.5, 0.16, 0, 0.35);
+    if (c.t < 40 && Math.random() < 0.22) this.w.fx.fire(V(c.p.x + rand(-70, 70), c.p.y + rand(0, 9), c.p.z + rand(-70, 70)), rand(2, 5));
+  }
+
   private fireArty(p: THREE.Vector3, f: 0 | 1) { const src = p.clone().add(V(f === 0 ? -900 : 900, rand(700, 950), rand(-250, 250))); const T = Math.sqrt(2 * src.y / 9.81) * 1.12; const v = V((p.x - src.x) / T, (p.y - src.y) / T + 4.9 * T, (p.z - src.z) / T); this.projs.add('arty', src, v, f, f === 0 ? this.player : null, T + 5); }
   gridRef(p: THREE.Vector3) { return `${String(Math.floor((p.x + 2048) / 100)).padStart(2, '0')} ${String(Math.floor((p.z + 2048) / 100)).padStart(2, '0')}`; }
   bearing(p: THREE.Vector3) { const a = (Math.atan2(p.x - this.player.pos.x, -(p.z - this.player.pos.z)) * 180 / Math.PI + 360) % 360; return `${Math.round(a)}° ${p.distanceTo(this.player.pos) | 0} m`; }
@@ -255,7 +350,7 @@ export class Game {
     const p = this.player.pos; let best: { d: number; f: () => void; t: string } | null = null;
     // reach the hull, not the pivot: a Humvee pivot sits over a metre behind its nose, so a plain
     // radius check left you standing next to the bonnet with no prompt at all
-    for (const v of this.vehicles) if (v.alive && v.driver !== 'ai') { const d = v.pos.distanceTo(p); if ((v.contains(p, 3.2) || d < 2.6) && (!best || d < best.d)) best = { d, f: () => this.player.enterVehicle(v), t: 'Enter ' + v.type.toUpperCase() }; }
+    for (const v of this.vehicles) if (v.alive && (v.driver !== 'ai' || (v.f === 0 && v.crew.length > 0))) { const d = v.pos.distanceTo(p); if ((v.contains(p, 3.2) || d < 2.6) && (!best || d < best.d)) best = { d, f: () => this.player.enterVehicle(v), t: 'Enter ' + v.type.toUpperCase() }; }
     for (const s of this.supplyPoints) { const d = s.distanceTo(p); if (d < 2.6 && (!best || d < best.d)) best = { d, f: () => this.resupply(s), t: 'Resupply ammunition and drones' }; }
     for (const r of this.rags) { const d = r.rag.p[0].distanceTo(p); if (d < 2.4 && !r.looted && (!best || d < best.d)) best = { d, f: () => { r.looted = true; const s = this.player.slots.find(x => x.id === r.gun); if (s && !this.infinite) s.spare = Math.min(s.spare + 1, 12); this.player.nades = Math.min(6, this.player.nades + 1); this.player.kits = Math.min(4, this.player.kits + 1); this.msg('Recovered ammunition, grenade and bandage', 'good'); }, t: 'Search body' }; }
     return best;
@@ -314,6 +409,27 @@ export class Game {
     else if (cmd === 'tptown') this.teleport(poi('zarechensk').x, poi('zarechensk').z + 100);
   }
   teleport(x: number, z: number) { if (this.piloting) this.exitDrone(); if (this.player.veh) this.player.exitVehicle(); this.player.place(x, z, this.player.yaw); this.msg('Redeployed to ' + this.gridRef(V(x, 0, z)), 'info'); }
+  /** Load the squad (or the selected man) into the nearest friendly hull, and drive it where you pointed. */
+  orderMount(x: number, z: number) {
+    const at = V(x, this.w.land.h(x, z), z);
+    let v: Vehicle | null = null, bd = 55;
+    for (const q of this.vehicles) if (q.alive && q.f === 0) { const d = Math.hypot(q.pos.x - x, q.pos.z - z); if (d < bd) { bd = d; v = q; } }
+    if (!v) { this.msg('No friendly vehicle near that point', 'warn', 3); return; }
+    const sel = this.selMate && this.selMate.alive ? [this.selMate] : this.soldiers.filter(s => s.alive && s.f === 0 && !s.inVeh && !s.inVeh && s.pos.distanceTo(this.player.pos) < 280);
+    const room = v.seats - v.crew.length; let n = 0;
+    for (const s of sel) { if (n >= room) break; s.command({ kind: 'mount', p: at.clone(), r: 12, v }); n++; }
+    if (v.driver === null) v.driver = 'ai';
+    this.msg(n ? `${n} man${n === 1 ? '' : 'men'} moving to the ${VEH[v.type].name}` : `No room left in the ${VEH[v.type].name}`, n ? 'radio' : 'warn', 4);
+    this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+  }
+  /** Unload everybody from the friendly hull near that point. */
+  orderDismount(x: number, z: number) {
+    let v: Vehicle | null = null, bd = 55;
+    for (const q of this.vehicles) if (q.alive && q.f === 0 && q.crew.length) { const d = Math.hypot(q.pos.x - x, q.pos.z - z); if (d < bd) { bd = d; v = q; } }
+    if (!v) { this.msg('No loaded friendly vehicle near that point', 'warn', 3); return; }
+    const n = v.crew.length; v.unload(); this.msg(`${n} man${n === 1 ? '' : 'men'} dismounting · ${VEH[v.type].name}`, 'radio', 3);
+    this.audio.play('squelch', { bus: 'ui', gain: 0.6 });
+  }
   orderSquad(kind: 'follow' | 'attack' | 'hold') { const p = this.w.cam.position, d = V(0, 0, -1).applyQuaternion(this.w.cam.quaternion); const h = this.w.phys.ray(p.x, p.y, p.z, d.x, d.y, d.z, 350); const at = h ? V(h.x, h.y, h.z) : p.clone().addScaledVector(d, 60); for (const s of this.soldiers) if (s.alive && s.f === 0 && s.pos.distanceTo(this.player.pos) < 120) s.order = kind === 'follow' ? { kind: 'follow', who: this.player, r: 8 } : kind === 'hold' ? { kind: 'hold', p: s.pos.clone(), r: 16 } : { kind: 'attack', p: at.clone(), r: 14 }; this.msg(kind === 'attack' ? 'Fireteam: assault marked position' : kind === 'hold' ? 'Fireteam: hold position' : 'Fireteam: on me', 'radio', 3); this.audio.play('squelch', { bus: 'ui', gain: 0.6 }); }
 
   // ───────────────────────────── frame
@@ -324,6 +440,12 @@ export class Game {
   };
   private update(dt: number) {
     this.time += dt; const I = this.input; this.artyCd = Math.max(0, this.artyCd - dt); this.shakeV *= Math.exp(-dt * 7); this.hitT = Math.max(0, this.hitT - dt);
+    // nuclear release: countdown, the flash bloom, the ceasefire, and the smoke column afterwards
+    if (this.nukeT > 0) { this.nukeT -= dt; const sec = Math.ceil(this.nukeT); if (sec <= 10 && sec !== this.nukeBeep) { this.nukeBeep = sec; if (sec > 0) this.audio.play('synth_beep', { bus: 'ui', gain: sec <= 3 ? 0.85 : 0.6 }); } if (this.nukeT <= 0) this.detonateNuke(); }
+    if (this.nukeCd > 0) this.nukeCd = Math.max(0, this.nukeCd - dt);
+    if (this.panic > 0) { this.panic = Math.max(0, this.panic - dt); if (this.panic === 0) this.audio.war = this.warBed; }
+    this.nukeFlash = Math.max(0, this.nukeFlash - dt * 1.15); this.w.post.u.white.value = clamp(this.nukeFlash * this.nukeFlash * 1.1, 0, 1);
+    if (this.nukeCloud) this.nukeColumn(dt);
     if (I.hit('Digit8')) this.launchDrone(); if (I.hit('Digit9') && !this.piloting) { const L = ['fpv', 'fiber', 'recon', 'bomber'] as DroneKind[]; this.setDroneCfg({ airframe: L[(L.indexOf(this.droneCfg.airframe) + 1) % 4] }); this.msg(`Drone selected: ${DRONE[this.droneCfg.airframe].name} · ${PAYLOADS[this.droneCfg.payload].name}`, 'info', 2.5); }
     if (I.hit('KeyF')) this.interact(); if (I.hit('KeyN') && !this.piloting) { this.nvg = !this.nvg; this.w.post.u.mode.value = this.nvg ? View.NVG : View.Normal; }
     if (I.hit('KeyZ') && this.piloting) {
@@ -391,12 +513,16 @@ export class Game {
       cellV: this.piloting.voltage / 4, name: DRONE[this.piloting.type].name, sig: this.piloting.sig, batt: this.piloting.batt, alt: Math.max(0, this.piloting.pos.y - this.w.land.h(this.piloting.pos.x, this.piloting.pos.z)), speed: this.piloting.vel.length(), drops: this.piloting.drops, zoom: this.piloting.zoom, acro: this.piloting.acro, thermal: this.piloting.thermal, jam: this.piloting.jam, lost: this.piloting.sig < 0.12, fiber: this.piloting.type === 'fiber', fall: this.piloting.batt <= 0, voltage: this.piloting.voltage, rssi: this.piloting.rssi, lq: this.piloting.lq, flightTime: this.piloting.flightTime, distOp: this.piloting.distOp, vs: this.piloting.vs, camBay: CAMERAS[this.piloting.camBay].short, cameraName: CAMERAS[this.piloting.camBay].name, hasThermal: CAMERAS[this.piloting.camBay].thermal, massK: this.piloting.massK, payloadMass: PAYLOADS[this.piloting.payload].mass, payload: PAYLOADS[this.piloting.payload].name, payloadShort: PAYLOADS[this.piloting.payload].short, payloadCount: this.infinite ? PAYLOADS[this.piloting.payload].count : this.piloting.payloadCount, payloadKind: PAYLOADS[this.piloting.payload].kind } : null,
       droneCfg: this.droneCfg,
       res: [this.w.post.w, this.w.post.h], arty: this.artyCd, audio: this.audio.status(), deathWhy: this.deathWhy, nvg: this.nvg, god: this.god, interact: this.interactHint, mode: this.cfg.mode, checkpoint: this.checkpoint, mission: m?.def.name, phase: m ? m.index + 1 : 0, phases: m?.def.phases.length,
+      // strategic strike state for the map panel and the countdown banner
+      nukeArm: this.nukeArm, nukeT: this.nukeT, nukeCd: this.nukeCd, nukeR: NUKE.r, nukePoint: this.nukePoint ? [this.nukePoint.x, this.nukePoint.z] : null, nukeGrid: this.nukePoint ? this.gridRef(this.nukePoint) : null, flash: this.nukeFlash, ceasefire: this.ceasefire,
     };
     this.w.post.u.hurt.value = clamp((100 - p.hp) / 100 * 0.8 + p.hurtT * 0.35, 0, 1); this.w.post.u.supp.value = p.supp;
     // enemy fire direction indicators
     this.hud.dirs = p.dirs.map(d => ({ a: d.a - p.yaw, k: d.t / 1.4 }));
     const d = this.piloting; if (d && d.type !== 'fpv' && d.type !== 'fiber') { const ip = Drone.impactPoint(this, d); this.hud.impact = this.project(ip); } else this.hud.impact = null;
     if (p.veh && this.boreHit) this.hud.bore = this.project(this.boreHit); else this.hud.bore = null;
+    const nk = this.nukePoint;
+    this.hud.nukeMark = nk ? this.project(V(nk.x, this.w.land.h(nk.x, nk.z) + 4, nk.z)) : null;
   }
   pause(tab = 'pause') { if (!this.running || this.dead || this.victory) return; this.paused = true; if (document.pointerLockElement) document.exitPointerLock?.(); this.audio.suspend(); this.onPause?.(tab); }
   resume() { if (this.dead || this.victory) return; this.paused = false; this.last = performance.now(); this.audio.resume(); this.lock(); }
@@ -411,6 +537,7 @@ export class Game {
     for (const v of this.vehicles) if (v.alive && (full || v.marked > 0 || v.f === 0)) { const [x, y] = xy(v.pos.x, v.pos.z); ctx.fillStyle = v.f ? '#e46a5a' : '#8fd3e8'; ctx.fillRect(x - 3, y - 3, 6, 6); }
     for (const m of this.marks) { const [x, y] = xy(m.p.x, m.p.z); ctx.strokeStyle = '#f2cf6a'; ctx.lineWidth = 1.5; ctx.strokeRect(x - 5, y - 5, 10, 10); }
     for (const c of this.cmdMarks) { const [x, y] = xy(c.x, c.z); ctx.strokeStyle = c.kind === 'attack' ? '#e0584a' : '#7fd1ff'; ctx.lineWidth = 2; ctx.beginPath(); if (c.kind === 'attack') { ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); } else ctx.arc(x, y, 8, 0, 7); ctx.stroke(); }
+    if (this.nukePoint) { const [x, y] = xy(this.nukePoint.x, this.nukePoint.z); const rr = Math.max(3, full ? NUKE.r / 4096 * W : NUKE.r * W / 380); ctx.save(); ctx.strokeStyle = this.nukeT > 0 ? '#ff5a2a' : '#ffa23d'; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.arc(x, y, rr, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke(); ctx.restore(); }
     if (this.selMate?.alive) { const [x, y] = xy(this.selMate.pos.x, this.selMate.pos.z); ctx.strokeStyle = '#ffe36a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.stroke(); }
     const ph = this.mission?.phase; if (ph?.at) { const [x, y] = xy(ph.at[0], ph.at[1]); ctx.strokeStyle = '#d9ed93'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.stroke(); }
     const [px, py] = xy(p.x, p.z); ctx.save(); ctx.translate(px, py); ctx.rotate(-this.player.yaw); tri(0, 0, '#ffffff', full ? 6 : 7); ctx.restore();

@@ -189,5 +189,54 @@ export class Effects {
     }
     U.uFlB.value.set(p.x, p.y + 1.6, p.z, 34 * s + 16); U.uFlBc.value.setRGB(125, 66, 26).multiplyScalar(s); this.lt2 = 0.07;
   }
+  /**
+   * Strategic surface burst. The sequence follows the real one: a double flash, an incandescent
+   * fireball that lifts off the ground, a dust stem sucked up under it, the cap spreading out at the
+   * top, and a ground shock ring plus base surge running outward ahead of the wind. Particle counts
+   * are sized so the whole event fits in the ring buffer without recycling itself.
+   */
+  nuclear(p: THREE.Vector3, R: number) {
+    const q = this.quality, y = p.y, snow = U.uSnow.value > 0.5, dr = snow ? 0.62 : 0.24, dg = snow ? 0.62 : 0.18, db = snow ? 0.64 : 0.13;
+    // 1 · double flash: the fireball, then the shock front overtaking it and brightening it again.
+    this.spawn(K.Flash, p.x, y + 46, p.z, 0, 0, 0, 0.09, 40, 900, 20, 15, 9, 1, 0, 0, 1);
+    this.spawn(K.Flash, p.x, y + 30, p.z, 0, 0, 0, 0.5, 24, 1500, 14, 10, 5.5, 0.92, 0, 0, 1, 0, 0.18);
+    // 2 · fireball: a rising ball of incandescent gas, cooling from white-hot to soot.
+    for (let i = 0; i < Math.round(48 * q); i++) {
+      const a = rand(6.28), e = rand(-0.9, 1.0), sp = rand(5, 22), r0 = rand(0, 24) * (R / 420);
+      this.spawn(K.Fire, p.x + Math.cos(a) * r0, y + rand(3, 34), p.z + Math.sin(a) * r0,
+        Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + rand(5, 17), Math.sin(a) * Math.cos(e) * sp,
+        rand(0.9, 2.6), rand(10, 24), rand(34, 74), 9, 4.6, 1.25, 0.95, -1.4, 1.0, 1);
+    }
+    // 3 · stem: ground dust and smoke pulled up into the column as the cloud organises.
+    for (let i = 0; i < Math.round(56 * q); i++) {
+      const a = rand(6.28), r0 = rand(3, 44), delay = rand(0.1, 2.4);
+      this.spawn(i % 3 ? K.Smoke2 : K.Smoke, p.x + Math.cos(a) * r0, y + rand(2, 26), p.z + Math.sin(a) * r0,
+        Math.cos(a) * rand(1, 7), rand(13, 33), Math.sin(a) * rand(1, 7), rand(7, 15), rand(9, 20), rand(36, 84), 0.34, 0.31, 0.28, 0.5, 1.5, 0.22, 0, 0.35, delay);
+    }
+    // 4 · cap: it mushrooms out sideways once buoyancy stops pushing it up.
+    for (let i = 0; i < Math.round(64 * q); i++) {
+      const a = (i / 64) * 6.28 * 3.7 + rand(0.5), r0 = rand(6, 34), delay = rand(2.4, 5.6);
+      this.spawn(K.Smoke2, p.x + Math.cos(a) * r0, y + rand(110, 195), p.z + Math.sin(a) * r0,
+        Math.cos(a) * rand(5, 26), rand(1, 12), Math.sin(a) * rand(5, 26), rand(9, 17), rand(24, 44), rand(80, 165), 0.38, 0.35, 0.32, 0.44, 0.7, 0.18, 0, 0.3, delay);
+    }
+    // 5 · base surge: the dust cloud rolling out along the ground ahead of the blast.
+    for (let i = 0; i < Math.round(58 * q); i++) {
+      const a = (i / 58) * 6.28 + rand(0.4), sp = rand(28, 74) * (R / 420);
+      this.spawn(i % 2 ? K.Dirt : K.Smoke2, p.x + Math.cos(a) * rand(2, 16), y + rand(1, 9), p.z + Math.sin(a) * rand(2, 16),
+        Math.cos(a) * sp, rand(0.5, 5), Math.sin(a) * sp, rand(3.4, 7.5), rand(9, 18), rand(30, 70), dr, dg, db, 0.5, 0.4, 0.9, 0, 0.6);
+    }
+    // 6 · the visible shock front on the ground, then a second, slower dust wall.
+    this.spawn(K.Ring, p.x, y + 1.2, p.z, 0, 0, 0, 0.55, 20 * (R / 420), R * 2.3, 1.5, 1.4, 1.2, 0.5, 0, 0, 1);
+    this.spawn(K.Ring, p.x, y + 3.5, p.z, 0, 0, 0, 1.15, 10 * (R / 420), R * 1.55, 0.55, 0.5, 0.44, 0.24, 0, 0, 1);
+    // 7 · debris thrown clear and raining back down for a minute.
+    for (let i = 0; i < Math.round(46 * q); i++) {
+      const a = rand(6.28), k = rand(12, 52) * (R / 420);
+      this.spawn(K.Chunk, p.x + Math.cos(a) * rand(0, 20), y + rand(1, 16), p.z + Math.sin(a) * rand(0, 20),
+        Math.cos(a) * k, rand(24, 96), Math.sin(a) * k, rand(4, 9), rand(0.2, 0.8), rand(0.15, 0.5), dr * 0.6, dg * 0.6, db * 0.6, 1, 9.81, 0.05);
+      if (i % 3 === 0) this.spawn(K.Spark, p.x, y + 2, p.z, Math.cos(a) * rand(40, 140), rand(20, 90), Math.sin(a) * rand(40, 140), rand(1, 2.6), 0.4, 0.1, 9, 3.4, 0.9, 1, 9.81, 0.4, 2);
+    }
+    // 8 · the light: a flash that carries across the whole map and dies back slowly.
+    U.uFlB.value.set(p.x, y + 70, p.z, 2600); U.uFlBc.value.setRGB(340, 205, 120).multiplyScalar(1); this.lt2 = 2.6;
+  }
   fire(p: THREE.Vector3, s: number) { this.spawn(K.Fire, p.x + rand(-0.6, 0.6) * s, p.y, p.z + rand(-0.6, 0.6) * s, 0, rand(1.2, 2.6), 0, rand(0.35, 0.8), 0.7 * s, 0.25 * s, 4.4, 1.9, 0.45, 0.8, -0.8, 0.5, 1, 0.3); if (Math.random() < 0.55) this.spawn(Math.random() < 0.5 ? K.Smoke : K.Smoke2, p.x + rand(-0.4, 0.4) * s, p.y + 1.1 * s, p.z + rand(-0.4, 0.4) * s, rand(-0.3, 0.3), rand(2.2, 3.8), rand(-0.3, 0.3), rand(5, 10), 0.9 * s, rand(4.5, 7.5) * s, 0.065, 0.062, 0.06, 0.6, -0.1, 0.35, 0, 1); }
 }

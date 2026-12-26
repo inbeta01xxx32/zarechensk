@@ -97,3 +97,25 @@
 @media(max-height:720px){.loadout-panel .section-head h2{font-size:28px;margin-bottom:10px}.loadout-panel .section-intro{margin-bottom:8px}.loadout-panel .loadout-presets{margin:10px 0}.loadout-panel .loadout-bottom{margin-top:10px}}
 
 .map-orders{display:flex;gap:8px;align-items:center}
+
+/* ── special weapon */
+.nuke-panel{position:fixed;right:18px;bottom:74px;z-index:22;width:min(420px,44vw);display:grid;gap:8px;padding:12px 14px;background:linear-gradient(180deg,rgba(24,20,16,.95),rgba(14,13,11,.95));border:1px solid #4a3a28;box-shadow:0 18px 40px rgba(0,0,0,.5)}
+.nuke-panel.armed{border-color:#8a5a24;box-shadow:0 0 26px rgba(255,150,40,.18)}
+.nuke-panel.live{border-color:#ff5326;box-shadow:0 0 34px rgba(255,70,30,.35);animation:nukePulse 1s steps(2,end) infinite}
+@keyframes nukePulse{50%{border-color:#ffb066}}
+.nuke-head{display:flex;justify-content:space-between;align-items:baseline;font-size:10px;letter-spacing:.18em;color:#c9a062}
+.nuke-head b{font-size:11px}.nuke-head .mono{color:#8f8064}
+.nuke-body{display:grid;gap:7px}.nuke-row{display:flex;gap:6px;flex-wrap:wrap}.nuke-row .btn{flex:1;min-width:110px}
+.nuke-note{font-size:9px;color:#9aa18c;line-height:1.5}
+.nuke-abort{background:none;border:1px solid #4a3a28;color:#c9a062;font-size:10px;letter-spacing:.14em}
+.nuke-count{display:grid;place-items:center;gap:2px;padding:6px 0;color:#ffb066}
+.nuke-count b{font-size:13px;letter-spacing:.22em}.nuke-count span{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;color:#fff}
+.map-overlay .nuke-count{position:static;background:none;border:0}
+/* in-world countdown banner */
+.hud>.nuke-count{position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:12;padding:10px 26px;background:rgba(20,8,4,.72);border:1px solid #ff5326;text-shadow:0 0 18px rgba(255,90,40,.8);pointer-events:none}
+.hud>.nuke-count small{font-size:9px;letter-spacing:.16em;color:#e6a271}
+.hud>.nuke-armed{position:fixed;left:50%;top:9%;transform:translateX(-50%);z-index:12;display:flex;gap:10px;align-items:center;padding:6px 14px;background:rgba(20,14,8,.66);border:1px solid #8a5a24;color:#ffc27a;font-size:10px;letter-spacing:.16em;pointer-events:none}
+.hud>.nuke-armed kbd{margin-right:4px}
+.worldmark.nuke-mark{color:#ffa23d}.worldmark.nuke-mark .wm-diamond{border-color:#ffa23d;box-shadow:0 0 14px rgba(255,120,40,.5)}
+.btn.danger{border-color:#ff5326;color:#ffd0b8;background:linear-gradient(180deg,rgba(90,20,8,.9),rgba(50,12,6,.9))}
+.btn.danger:hover{border-color:#ffb066;color:#fff}
