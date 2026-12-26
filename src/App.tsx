@@ -17,7 +17,7 @@ export default function App() {
   const lockLandscape = () => { try { (window.screen as unknown as { orientation?: { lock?: (o: string) => Promise<void> } }).orientation?.lock?.('landscape').catch?.(() => {}); } catch { /* orientation lock unsupported */ } };
   const [pauseTab, setPauseTab] = useState('pause');
   const [audioReady, setAudioReady] = useState(false);
-  const [ready, setReady] = useState(false), [load, setLoad] = useState('Initialising renderer'), [audioP, setAudioP] = useState(0), [screen, setScreen] = useState<Screen>('main'), [mode, setMode] = useState<'menu' | 'play' | 'pause' | 'map' | 'end'>('menu'), [, setTick] = useState(0), [win, setWin] = useState(false);
+  const [ready, setReady] = useState(false), [load, setLoad] = useState('Initialising renderer'), [audioP, setAudioP] = useState(0), [screen, setScreen] = useState<Screen>(() => { try { return /^#join=/i.test(location.hash) ? 'net' : 'main'; } catch { return 'main'; } }), [mode, setMode] = useState<'menu' | 'play' | 'pause' | 'map' | 'end'>('menu'), [, setTick] = useState(0), [win, setWin] = useState(false);
   const [settings, setSettingsState] = useState<Settings>({ sens: 1, fov: 78, volume: 0.8, quality: 'high', bob: 1, dynRes: true, res: 1, bright: 1 });
   const attract = useRef(0), modeRef = useRef(mode); modeRef.current = mode;
   const netRef = useRef<Net | null>(null); const [net, setNetState] = useState<Net | null>(null);
@@ -31,7 +31,11 @@ export default function App() {
   }, []);
   useEffect(() => { const kick = () => { if (G.current?.audio.ready) setAudioReady(true); }; addEventListener('pointerdown', kick); addEventListener('keydown', kick); return () => { removeEventListener('pointerdown', kick); removeEventListener('keydown', kick); }; }, []);
   const initAudio = async () => { const g = G.current!; setLoad('Decoding recorded firearm and battlefield audio'); await g.initAudio(f => setAudioP(f)); g.settings(settings); setLoad('Audio ready'); setAudioP(0); setAudioReady(true); };
-  const launch = useCallback((cfg: GameConfig) => { const g = G.current!; if (!g) return; g.settings(settings); g.audio.kick(); netRef.current?.attach(g); g.start(cfg); if (netRef.current) g.netSay(`MULTIPLAYER · ${netRef.current.statusText()}`); setMode('play'); setScreen('main'); g.lock(); lockLandscape(); }, [settings]);
+  /** A start order that arrived before the renderer finished loading (a client tab opened by a code). */
+  const pending = useRef<GameConfig | null>(null);
+  const launch = useCallback((cfg: GameConfig) => { const g = G.current; if (!g) { pending.current = cfg; return; } g.settings(settings); g.audio.kick(); netRef.current?.attach(g); g.start(cfg); if (netRef.current) g.netSay(`MULTIPLAYER · ${netRef.current.statusText()}`); setMode('play'); setScreen('main'); g.lock(); lockLandscape(); }, [settings]);
+  // the world finished loading after the host said start: launch now
+  useEffect(() => { if (!ready || !pending.current) return; const c = pending.current; pending.current = null; launch(c); }, [ready, launch]);
   // a client launches the battle its host announced
   useEffect(() => { if (net) net.onStart = cfg => launch(cfg as GameConfig); }, [net, launch]);
   const resume = () => { setMode('play'); G.current?.resume(); };

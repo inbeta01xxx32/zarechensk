@@ -13,11 +13,15 @@ import { INTERP_MAX, INTERP_MIN, lerpN, yawDelta, type Snap } from './proto';
  */
 export class Interp {
   buf: Snap[] = [];
-  off = 0; rtt = 0; starved = 0; private init = false;
+  off = 0; rtt = 0; starved = 0; /** smoothed interval between snapshots, seconds */
+  gap = 1 / 20;
+  private init = false;
 
   /** Feed a snapshot; `now` is the local receive time in seconds on the same clock as `sample`. */
   push(s: Snap, now: number) {
     const o = s.st - now;
+    const last = this.buf.length ? this.buf[this.buf.length - 1].st : 0;
+    if (last) { const d = s.st - last; if (d > 0 && d < 0.5) this.gap += (d - this.gap) * 0.12; }
     if (!this.init) { this.off = o; this.init = true; }
     else if (o > this.off) this.off = o;                    // new best case: faster packet
     else this.off += (o - this.off) * 0.04;                 // otherwise follow the drift, slowly
@@ -33,8 +37,15 @@ export class Interp {
   }
 
   get hostNow() { return this.off; }
-  /** How far behind the host we render: half the round trip plus a couple of frames of slack. */
-  get delay() { return Math.min(INTERP_MAX, Math.max(INTERP_MIN, this.rtt / 2 + 0.045)); }
+  /**
+   * How far behind the host we render.
+   *
+   * A delay shorter than one snapshot interval guarantees the render clock runs past the newest
+   * snapshot between packets, which shows up as a stutter every time the buffer runs dry. So the floor
+   * is tied to the measured interval (1.35×), and the round trip is added on top: smooth first, then as
+   * snappy as the link allows.
+   */
+  get delay() { return Math.min(INTERP_MAX, Math.max(INTERP_MIN, Math.max(this.gap * 1.35, this.rtt / 2 + 0.03))); }
 
   /** Render time on the host clock. */
   time(now: number) { return now + this.off - this.delay; }
@@ -69,7 +80,9 @@ export class Interp {
     if (n) this.buf.splice(0, n);
   }
 
-  reset() { this.buf.length = 0; this.off = 0; this.init = false; this.rtt = 0; this.starved = 0; }
+  /** Jump the render window forward: used when it has drifted too far behind to recover on its own. */
+  resync(now: number, st: number) { this.off = st - now; this.init = true; this.starved = 0; }
+  reset() { this.buf.length = 0; this.off = 0; this.init = false; this.rtt = 0; this.starved = 0; this.gap = 1 / 20; }
 }
 
 /** Pair up records by id, tolerating entities that only exist on one side of the interpolation. */

@@ -72,6 +72,8 @@ export class World {
     s = clamp(s, 0.5, 1); if (Math.abs(s - this.scale) > 0.025) { this.scale = s; this.resize(); }
   }
   fps() { return 1000 / Math.max(1, this.ft); }
+  /** Smoothed frame time in milliseconds, for the on-screen performance readout. */
+  get frameMs() { return this.ft; }
   private poll() { const gl = this.gl.getContext() as WebGL2RenderingContext, e = this.ext; if (!e || !this.tq || !gl.getQueryParameter(this.tq, gl.QUERY_RESULT_AVAILABLE)) return; if (!gl.getParameter(e.GPU_DISJOINT_EXT)) { const ms = gl.getQueryParameter(this.tq, gl.QUERY_RESULT) / 1e6; this.gpuMs = this.gpuMs ? this.gpuMs + (ms - this.gpuMs) * 0.2 : ms; } gl.deleteQuery(this.tq); this.tq = null; }
   private fwd = new THREE.Vector3();
   /** Suspends the adaptive governor for a few seconds (used while the user is setting resolution manually). */

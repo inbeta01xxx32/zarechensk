@@ -166,3 +166,32 @@
 /* in-world session pill */
 .net-pill{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:13;display:flex;gap:8px;align-items:center;padding:4px 12px;background:rgba(8,10,9,.66);border:1px solid #2c3129;color:#9ba192;font-size:8px;letter-spacing:.2em;pointer-events:none}
 .net-pill i{width:5px;height:5px;background:#7ec08a;border-radius:50%;box-shadow:0 0 6px #7ec08a}
+
+/* frame-time readout: the fastest way to tell rendering lag from network lag */
+.fps-tag{position:fixed;right:8px;bottom:6px;z-index:14;padding:2px 8px;background:rgba(8,10,9,.5);border:1px solid #242922;color:#6f7568;font-size:8px;letter-spacing:.16em;pointer-events:none}
+.fps-tag.low{color:#d98a78;border-color:#4a2721}
+
+/* ── multiplayer, simplified: two buttons and a code */
+.mp-simple{display:grid;gap:12px;max-width:640px}
+.mp-big{display:grid;gap:3px;padding:16px 18px;background:rgba(12,14,13,.6);border:1px solid #2c322a;color:#dfe3d8;text-align:left}
+.mp-big b{font-size:12px;letter-spacing:.24em;font-weight:600}
+.mp-big small{font-size:8px;letter-spacing:.14em;color:#6f7568}
+.mp-big:hover:not(:disabled){border-color:#5d6455;color:#fff}
+.mp-big.primary{background:#dfe3d8;border-color:#dfe3d8;color:#0c0f0d}
+.mp-big.primary small{color:#4a4f45}
+.mp-big.primary:hover:not(:disabled){background:#fff;border-color:#fff;color:#0c0f0d}
+.mp-big:disabled{opacity:.45}
+.mp-or{font-size:8px;letter-spacing:.3em;color:#6f7568}
+.mp-join{display:grid;grid-template-columns:120px 1fr;gap:10px}
+.mp-code-in{padding:0 14px;background:#0c0f0d;border:1px solid #2c322a;color:#e6e9df;font-size:26px;letter-spacing:.3em;text-align:center;text-transform:uppercase}
+.mp-code-in:focus{outline:none;border-color:#5d6455}
+.mp-lead{margin:0;font-size:9px;line-height:1.7;letter-spacing:.06em;color:#6f7568;max-width:62ch}
+.mp-live{display:grid;gap:10px;max-width:640px}
+.mp-room{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid #2c322a;background:rgba(12,14,13,.6)}
+.mp-room label{display:block;font-size:8px;letter-spacing:.24em;color:#6f7568}
+.mp-room-code{display:block;font-size:30px;letter-spacing:.34em;color:#e6e9df}
+.mp-room-actions{display:flex;gap:6px;flex-wrap:wrap}
+.mp-adv{border-top:1px solid #242922;padding-top:10px}
+.mp-adv summary{cursor:pointer;font-size:8px;letter-spacing:.2em;color:#6f7568;padding:6px 0}
+.mp-adv summary:hover{color:#9ba192}
+.mp-adv-body{display:grid;gap:8px;max-width:640px}
