@@ -14,6 +14,27 @@ rounding error next to that.
 | the build inlined 34 MB of models and textures as base64 into one 30 MB `index.html`; the browser parsed all of it and kept it in the JS heap | `npm run build` ships a 448-byte `index.html`, a 1.6 MB script and 23 MB of separate, cacheable assets that are fetched in parallel and never live in the JS heap |
 | 71 audio clips were fetched and decoded in one `Promise.all` burst | six at a time, so the main thread stays responsive while the audio loads |
 
+## Loading
+
+Loading used to be one long queue: 23 MB of assets, then four to ten seconds of terrain noise on the
+main thread, then the settlements, then shader compilation. Nothing about the result changed; it now
+happens in the right order.
+
+| what it was | what it does now |
+| --- | --- |
+| `Land.generate()` (4.2 s measured on a fast desktop CPU, several million noise samples) ran on the main thread, freezing the page and the progress bar | it runs in a **worker** (`src/game/land.worker.ts`) while the assets stream, and the finished heightmap is transferred back; `Land.adopt()` rebuilds the trench and crater lookup tables in 2 ms |
+| the twenty model files were fetched and parsed one at a time | every fetch starts at once and each model is parsed as it lands, so parsing overlaps downloading |
+| three model files (`svd.glb`, `mosin.glb`, `pm.glb`) were shipped, downloaded and parsed but no longer used by anything | deleted, 680 KB and three parses gone |
+| calibration rendered nine full frames to pick a quality tier | five frames, same thresholds |
+| every visit re-downloaded all 23 MB (GitHub Pages caches assets for ten minutes) | a small service worker caches the hashed `assets/` files first, so a second visit reads them from disk. It never touches the document, so updates still arrive normally |
+
+Per-phase timings are printed to the console as `[load] … ms`; if a load ever feels slow, those four
+numbers say which phase it is.
+
+Verify the hand-off yourself with `npm run test:land` — it generates the terrain, ships it through a
+structured clone into a second `Land`, and compares heights, ground type, trench distances and crater
+cells over 12 000 points.
+
 ## If it still runs slow
 
 1. Look at the bottom-right tag: **FPS · frame ms**. Under ~40 FPS the tag turns red.

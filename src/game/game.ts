@@ -80,6 +80,15 @@ export class Game {
   // partial objects are legal: sandbox tools and the harness change one knob at a time
   settings(s: Partial<Settings>) { if (s.sens != null) this.sens = s.sens; if (s.fov != null) this.fov = s.fov; if (s.bob != null) this.bobK = s.bob; if (s.volume != null) this.audio.setVolume(s.volume); if (s.qualityAuto) this.w.setQuality(this.w.auto, true); else if (s.quality) this.w.setQuality(s.quality); if (s.dynRes != null) this.w.dynRes = s.dynRes; this.w.setRes(s.res ?? 1); this.w.setExposure(s.bright ?? 1); this.w.holdRes(5); }
   async initAudio(progress: (f: number) => void) { await this.audio.init(progress); this.audio.bed('amb_wind', 0.25); this.audio.bed('amb_battle', 0.1); }
+  /**
+   * Decode the recorded audio while the player is still looking at the loading screen.
+   *
+   * The clips have to be decoded into buffers before a shot can play, and that used to happen after the
+   * click on "initialise audio" — a second wait, with its own progress bar, right when the player wanted
+   * to get in. The context starts suspended and is resumed by that same click, so nothing is audible
+   * early; only the decoding moves off the critical path.
+   */
+  preloadAudio() { void this.audio.init(() => {}).catch((e) => console.warn('[audio] preload failed', e)); }
   lock() { try { const r = this.w.gl.domElement.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* touch devices have no pointer lock */ } this.audio.resume(); }
 
   start(cfg: GameConfig) {
