@@ -98,6 +98,10 @@ export class Game {
   /** Soldiers in the 16 m grid cells around a point, for cheap shrap hit tests. */
   private nearSoldiers(x: number, z: number, r: number): Soldier[] { const out: Soldier[] = []; for (let cx = Math.floor((x - r) / 16); cx <= (x + r) / 16; cx++) for (let cz = Math.floor((z - r) / 16); cz <= (z + r) / 16; cz++) { const a = this.grid.get(`${cx}|${cz}`); if (a) for (const s of a) if (s.alive && Math.hypot(s.pos.x - x, s.pos.z - z) < r) out.push(s); } return out;
   }
+  private static SKY: Record<string, number> = { day: 1, overcast: 0.82, dusk: 0.55, mist: 0.55, night: 0.2 };
+  private static WX: Record<string, number> = { clear: 1, rain: 0.8, snow: 0.86, fog: 0.6 };
+  /** How well an unaided eye can pick a man out of the ground: sky and weather both cut into it. 1 = clear noon. */
+  get sightK() { const c = this.cfg; if (!c) return 1; return clamp((Game.SKY[c.sky] ?? 1) * (Game.WX[c.weather] ?? 1), 0.07, 1); }
   targets(f: 0 | 1): Target[] { const a: Target[] = []; for (const s of this.soldiers) if (s.alive && s.f !== f) a.push(s); for (const v of this.vehicles) if (v.alive && v.f !== f) a.push(v); for (const d of this.drones) if (!d.gone && d.alive && d.f !== f) a.push(d); for (const d of this.devices) if (d.alive && d.f !== f) a.push(d); for (const s of this.structs) if (s.alive && s.f !== f) a.push(s); if (f === 1 && this.player.alive) a.push(this.player); return a; }
   /** LOS plus soft smoke occlusion; the target itself is not a static collider. */
   clear(a: THREE.Vector3, b: THREE.Vector3, _t?: Target) { if (!this.w.phys.los(a, b)) return false; for (const s of this.smokes) { if (s.t < 3) continue; const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = dx * dx + dy * dy + dz * dz; const k = clamp(((s.p.x - a.x) * dx + (s.p.y - a.y) * dy + (s.p.z - a.z) * dz) / L, 0, 1); const ex = a.x + dx * k - s.p.x, ey = a.y + dy * k - s.p.y, ez = a.z + dz * k - s.p.z; if (ex * ex + ey * ey * 0.3 + ez * ez < s.k * s.k) return false; } return true; }

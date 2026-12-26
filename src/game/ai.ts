@@ -33,8 +33,11 @@ export class Soldier implements Target {
       R = Math.min(R * 1.7, hunter ? 470 : 215);
       if ((t as { driver?: string | null }).driver === 'player') R = Math.min(R, hunter ? 330 : 165);
     } else if (t.kind === 'air') {
-      // a 40 cm quad at speed is barely a speck: only the machine gunner really tracks one, and only close in
-      R = Math.min(R, this.gun === 'pkm' ? 80 : 48);
+      // A quad low overhead is heard before it is seen; a recon or heavy hexacopter holding two hundred
+      // metres up is neither seen nor heard, so detection falls off with height and stops at 45 m AGL.
+      const agl = t.pos.y - g.w.land.h(t.pos.x, t.pos.z);
+      if (agl > 45) continue;
+      R = Math.min(R, (this.gun === 'pkm' ? 80 : 48) * clamp(1 - (agl - 12) / 46, 0.2, 1));
     }
     if (t === g.player) R *= g.player.visibility(); if (d > R) continue; const dot = (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1); if (dot < 0.25 && d > 16 && this.aware < 0.5 && t !== this.target) continue; let s = d * (t === this.target ? 0.75 : 1);
       if (t.kind === 'air') { const v = (t as { vel?: THREE.Vector3 }).vel; const closing = (v ? v.length() : 0) < 12 || d < 30; s *= this.gun === 'rpg' ? 99 : closing ? 1.6 : 8; }
