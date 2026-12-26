@@ -7,8 +7,6 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test:net": "node scripts/net-test.mjs",
-    "bench:net": "node --expose-gc scripts/net-bench.mjs",
     "build:single": "tsc -b && SINGLE=1 vite build"
   },
   "dependencies": {

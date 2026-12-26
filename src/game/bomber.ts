@@ -116,7 +116,6 @@ export class Bomber {
     if (this.ghost) { this.alive = false; this.dispose(); return; }
     if (this.nuke) {
       g.nukeFxAt(p);
-      g.net?.pushEvent({ k: 'nukefx', x: p.x, z: p.z });
       g.nukeBlast(p);
       g.radio('Weapon impact confirmed. Ground zero is the aim point. Bombing run complete, aircraft is egressing.');
     } else {
