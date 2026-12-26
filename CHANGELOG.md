@@ -1,33 +1,20 @@
 # Changelog
 
-## Round 7 — the guns get their materials back
+## Round 8 — the broad material change is reverted; AK-74M and PKM only
 
-Reported: *"the gun models have no color except AKM"*. It was true, and it was mine.
+The previous attempt rebuilt the materials for five weapons and, in doing so, changed the look of guns that
+were fine. It is reverted in full: every model file, texture and material is byte-identical to the state
+before it (the three weapon GLBs and the texture directory were compared against the earlier commit), so the
+SVD, PM, RPG, Mosin, AKM, PG-7V and every prop render exactly as they did.
 
-| weapon | what it was rendering | why |
-| --- | --- | --- |
-| AKM | correct | the only model that carries a real scanned UV atlas, untouched |
-| Mosin | correct (walnut + steel factors) | untouched |
-| AK-74M, PKM, low-poly SVD | a single flat grey | an earlier round of mine replaced the atlas with `vertexColors: true, color: 0x4a4d44` on a mesh whose `COLOR_0` is just crevice shading (0.38 / 1.0), so every surface multiplied down to the same dead grey |
-| SVD, PM, RPG | a "parts mosaic" | those three GLBs ship a synthetic wall-of-glyphs atlas, not a real texture — at 0.4 m from the eye that reads as brown noise, i.e. no colour |
+The actual defect was narrower than I first thought: **only the AK-74M and PKM** were flat, because their
+model ships UVs for an atlas the repository does not have and the fallback tint was `0x4a4d44`. Multiplied
+by their `COLOR_0` crevice shading (0.38 in recesses, 1.0 on outer surfaces) that put most of the rifle
+under 0.12 in sRGB — one dead grey.
 
-What exists now:
-
-* one generated gun surface — 256² parkerised grain, brushing, sparse scratches, with its gradient as a
-  normal map and a roughness tile for the same UVs. Seamless (periodic by construction), so the AK-74M's
-  atlas UVs sample it without seams, and the tint is carried by the material colour, so one set of tiles
-  serves every weapon and every part
-* the AK-74M / PKM / low-poly SVD use it *with* their `COLOR_0` crevice shading multiplied in
-* the SVD, PM and RPG get one material per mesh — receiver, polished carrier, magazine, optic, olive
-  launcher body — through a new `flattenParts()` that keeps a group per mesh, so parts that share a single
-  material in the source file stay separate here
-* the mosaic textures are gone from those three GLBs entirely (texture references stripped, geometry
-  verified unchanged accessor by accessor), which also drops 6.4 MB of dead texture decoding per load
-* the unused placeholder atlas and its extracted copies are deleted (`weapons_atlas_*`, `w_pm_*`,
-  `w_svd_*`, `w_rpg7_*`, `pg7v_*` ≈ 3.5 MB of source, 480 KB of build)
-
-Untouched on purpose: the AKM, the Mosin, the PG-7V rocket (its texture is a proper hand-authored atlas),
-every prop, the arms, the vehicles and all terrain.
+That tint is now `0xa8ad97` at metalness 0.66 / roughness 0.48, so the receivers, barrels and the belt box
+read as parkerised steel again while the baked shading still darkens the recesses. One line, one material,
+nothing else touched. The low-poly SVD carried by infantry shares this material and brightens with it.
 
 ## Round 6 — campaign fix, records, deeper orders, a sky that moves
 
