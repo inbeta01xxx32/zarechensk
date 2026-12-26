@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { flatten, flattenMaterials, models, tex } from './assets';
+import { flatten, flattenParts, flattenMaterials, models, tex } from './assets';
 import { fx } from './fx';
 import { fbm, noise, V } from './util';
 
@@ -33,11 +33,101 @@ export const PLACE = { ak: [0.062, -0.196, -0.40, 0.42], pkm: [0.066, -0.206, -0
 const place = (k: string, g: Omit<GunModel, 'hip' | 'adsZ'>): GunModel => { const p = PLACE[k] ?? PLACE.ak; return { ...g, hip: new THREE.Vector3(p[0], p[1], p[2]), adsZ: p[3] }; };
 
 const OD = 0x4b4f36;
-// The scanned AK-74M / PKM GLBs ship UVs for the pack's own 1K atlas, which we do not have:
-// the bundled placeholder atlas turned the PKM into a flat yellow slab. Bake a dark parkerised
-// gunmetal from the mesh's vertex colours instead - no map, no UV soup.
+
+// ───────────────────────────── gun surfaces
+/**
+ * Generated gun surfaces.
+ *
+ * Five of the seven weapons used to sample either a flat placeholder atlas or a synthetic "parts
+ * mosaic" baked into the GLB, so they rendered as a grey slab or as brown noise while only the AKM —
+ * the one model that carries a real scanned atlas — looked like a rifle. These three tiles are built
+ * here instead: fine parkerised grain, brushing and wear in the albedo, its gradient as a normal, and
+ * a roughness variation. They are seamless (periodic by construction), so any UV layout — the AK-74M's
+ * atlas UVs included — samples them without seams, and the tint is carried by the material colour, so
+ * one set of tiles serves every part of every weapon.
+ */
+let gunTile: { albedo: THREE.Texture; normal: THREE.Texture; rough: THREE.Texture } | null = null;
+function gunTiles() {
+  if (gunTile) return gunTile;
+  const S = 256, TAU = Math.PI * 2;
+  // deterministic hash noise: same surface on every load, no Math.random in the art
+  const hash = (x: number, y: number) => { let n = (x * 374761393 + y * 668265263) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  // low-frequency mottling: integer frequencies keep the tile seamless under repeat
+  const mottle = (x: number, y: number) => Math.sin(TAU * x * 2 / S) * 0.4 + Math.sin(TAU * (y * 3 / S + x / S)) * 0.35 + Math.sin(TAU * (x * 5 / S - y * 2 / S)) * 0.25;
+  const brush = (x: number, y: number) => Math.sin(TAU * y * 96 / S) * 0.5 + Math.sin(TAU * (y * 41 / S + x * 7 / S)) * 0.5;
+
+  const albedo = new THREE.CanvasTexture((() => {
+    const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d')!;
+    const im = g.createImageData(S, S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4, n = hash(x, y) - 0.5;
+      const v = 196 + mottle(x, y) * 11 + n * 20 + brush(x, y) * 3;
+      const c0 = Math.max(96, Math.min(255, v)); im.data[i] = c0; im.data[i + 1] = c0; im.data[i + 2] = c0 * 0.995; im.data[i + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    // scratches and polishing marks: short strokes, some bright, some dark
+    let seed = 12345; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    for (let k = 0; k < 90; k++) {
+      const x = rnd() * S, y = rnd() * S, len = 6 + rnd() * 34, a = (rnd() - 0.5) * 0.5;
+      g.strokeStyle = rnd() < 0.55 ? `rgba(255,255,255,${0.03 + rnd() * 0.06})` : `rgba(36,38,36,${0.03 + rnd() * 0.06})`;
+      g.lineWidth = 0.5 + rnd() * 0.9; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
+    }
+    return c;
+  })());
+
+  const normal = new THREE.CanvasTexture((() => {
+    const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d')!;
+    const im = g.createImageData(S, S);
+    const H = (x: number, y: number) => mottle(x, y) * 0.7 + (hash(x, y) - 0.5) * 0.5 + brush(x, y) * 0.12;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4, nx = (H(x + 1, y) - H(x - 1, y)) * 7, ny = (H(x, y + 1) - H(x, y - 1)) * 7, l = Math.hypot(nx, ny, 1);
+      im.data[i] = (nx / l * 0.5 + 0.5) * 255; im.data[i + 1] = (ny / l * 0.5 + 0.5) * 255; im.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; im.data[i + 3] = 255;
+    }
+    g.putImageData(im, 0, 0); return c;
+  })());
+
+  const rough = new THREE.CanvasTexture((() => {
+    const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d')!;
+    const im = g.createImageData(S, S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4, r = 152 + mottle(x, y) * 26 + (hash(x, y) - 0.5) * 46 + brush(x, y) * 8;
+      im.data[i] = 255; im.data[i + 1] = Math.max(104, Math.min(226, r)); im.data[i + 2] = 255; im.data[i + 3] = 255;
+    }
+    g.putImageData(im, 0, 0); return c;
+  })());
+
+  for (const t of [albedo, normal, rough]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); t.anisotropy = 4; }
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  return (gunTile = { albedo, normal, rough });
+}
+/** A parkerised / blued steel surface at a given tint. Vertex colours are used where the mesh carries
+ *  them (the AK-74M, PKM and low-poly SVD bake their crevice shading into COLOR_0). */
+function gunSteel(tint: number, o: { metalness?: number; roughness?: number; vertexColors?: boolean; key?: string } = {}) {
+  const t = gunTiles();
+  const m = new THREE.MeshStandardMaterial({
+    map: t.albedo, normalMap: t.normal, roughnessMap: t.rough, normalScale: new THREE.Vector2(0.35, 0.35),
+    color: tint, metalness: o.metalness ?? 0.7, roughness: o.roughness ?? 1, vertexColors: !!o.vertexColors,
+  });
+  return fx(m, { key: o.key ?? (o.vertexColors ? 'gunsteel-vc' : 'gunsteel'), snow: 0, wet: 0.4 });
+}
+// Per-part tints: a receiver, a polished carrier, a magazine and an optic are not the same steel.
+const PART: Record<string, { c: number; m: number; r: number }> = {
+  svd: { c: 0x5f6857, m: 0.7, r: 1 }, pm: { c: 0x545a5f, m: 0.72, r: 1 }, rpg: { c: 0x6b7253, m: 0.5, r: 1 },
+};
+const PARTS: Record<string, Record<string, { c: number; m: number; r: number }>> = {
+  svd: { body: { c: 0x5d6655, m: 0.7, r: 1 }, bolt: { c: 0xbfc5c6, m: 0.92, r: 0.72 }, mag: { c: 0x4a4f4a, m: 0.6, r: 1 }, scope: { c: 0x2c3033, m: 0.5, r: 0.95 } },
+  pm: { body: { c: 0x52585d, m: 0.74, r: 1 }, bolt: { c: 0xc6cacb, m: 0.94, r: 0.7 }, mag: { c: 0x6b5a48, m: 0.35, r: 1 } },
+  rpg: { body: { c: 0x6a7152, m: 0.5, r: 1 }, mag: { c: 0x78825b, m: 0.45, r: 1 } },
+};
+/** Material for one named part of a weapon, with the weapon as a whole as the fallback. */
+function partSteel(weapon: string, name: string) {
+  const p = PARTS[weapon]?.[name] ?? PART[weapon] ?? { c: 0x3f443c, m: 0.7, r: 0.5 };
+  return gunSteel(p.c, { metalness: p.m, roughness: p.r });
+}
 const realMaterial = (m: THREE.MeshStandardMaterial, key: string) => {
-  if (key === 'atlas') return fx(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x4a4d44, metalness: 0.62, roughness: 0.56 }), { key: 'gun', snow: 0, wet: 0.4 });
+  // the AK-74M / PKM / low-poly SVD carry crevice shading in COLOR_0 and usable UVs, so they get the
+  // parkerised steel with that shading multiplied in
+  if (key === 'atlas') return gunSteel(0x9aa08c, { vertexColors: true, metalness: 0.68, roughness: 1 });
   const out = fx(m.clone(), { key, snow: 0, wet: 0.35 }); out.color.set(0xffffff);
   return out;
 };
@@ -60,14 +150,14 @@ export function initModels() {
   // ── AK-74M: separate real model and shared weapon atlas
   { const { geo, mat } = flatten(models.ak74m); orient(geo, 0.137, 0.01); const m = realMaterial(mat, 'atlas'); GUNS.ak74 = place('ak', { geo, mat: m, muzzle: V(0, 0, -0.658), grip: V(0, -0.075, 0.10), fore: V(0, -0.015, -0.23), sight: V(0, 0.052, -0.08), eject: V(0.025, 0.025, -0.02), butt: 0.28 }); GUNS_LO.ak74 = geo; GUN_MATS_LO.ak74 = m; }
   // ── SVD with real PSO-1; a separate low-poly model is used for infantry
-  { const { geo, mat } = flatten(models.svd_scoped); const m = realMaterial(mat, 'svd'); const low = flatten(models.svd_real); orient(low.geo, 0.08, 0.003); const lm = realMaterial(low.mat, 'atlas'); GUNS.svd = place('svd', { geo, mat: m, muzzle: V(0, 0, -0.875), grip: V(0.0145, -0.109, 0.108), fore: V(-0.015, -0.021, -0.322), sight: V(-0.0169, 0.0657, -0.1925), eject: V(0.025, 0.025, 0.1), butt: 0.35 }); GUNS_LO.svd = low.geo; GUN_MATS_LO.svd = lm; }
+  { const { geo, names } = flattenParts(models.svd_scoped); const m = names.map(n => partSteel('svd', n)); const low = flatten(models.svd_real); orient(low.geo, 0.08, 0.003); const lm = realMaterial(low.mat, 'atlas'); GUNS.svd = place('svd', { geo, mat: m, muzzle: V(0, 0, -0.875), grip: V(0.0145, -0.109, 0.108), fore: V(-0.015, -0.021, -0.322), sight: V(-0.0169, 0.0657, -0.1925), eject: V(0.025, 0.025, 0.1), butt: 0.35 }); GUNS_LO.svd = low.geo; GUN_MATS_LO.svd = lm; }
   // ── PKM 7.62 mm: real receiver, belt box and bipod, shared weapon atlas
   { const { geo, mat } = flatten(models.pkm); orient(geo, 0.10, -0.008); const m = realMaterial(mat, 'atlas'); GUNS.pkm = place('pkm', { geo, mat: m, muzzle: V(0, 0, -0.857), grip: V(0, -0.075, 0.04), fore: V(0, -0.045, -0.32), sight: V(0, 0.075, -0.10), eject: V(-0.05, 0.025, 0.02), butt: 0.33 }); GUNS_LO.pkm = geo; GUN_MATS_LO.pkm = m; }
   // ── Makarov PM and Mosin-Nagant M91/30: real, separately credited models
-  { const { geo, mat } = flatten(models.pm_real); const m = realMaterial(mat, 'pm'); GUNS.pm = place('pm', { geo, mat: m, muzzle: V(0, 0, -0.0723), grip: V(0.012, -0.066, 0.074), fore: V(-0.018, -0.089, 0.085), sight: V(0, 0.015, -0.066), eject: V(0.02, 0.02, -0.025), butt: 0.088 }); GUNS_LO.pm = geo; GUN_MATS_LO.pm = m; }
+  { const { geo, names } = flattenParts(models.pm_real); const m = names.map(n => partSteel('pm', n)); GUNS.pm = place('pm', { geo, mat: m, muzzle: V(0, 0, -0.0723), grip: V(0.012, -0.066, 0.074), fore: V(-0.018, -0.089, 0.085), sight: V(0, 0.015, -0.066), eject: V(0.02, 0.02, -0.025), butt: 0.088 }); GUNS_LO.pm = geo; GUN_MATS_LO.pm = m; }
   { const { geo, mat } = flattenMaterials(models.mosin_real); orient(geo, 0.072); const materials = mat.map(m => { const mm = (m as THREE.MeshStandardMaterial).clone(); return fx(mm, { key: 'mosin', snow: 0, wet: 0.35 }); }); GUNS.mosin = place('mosin', { geo, mat: materials, muzzle: V(0, 0, -0.616), grip: V(0, -0.045, 0.18), fore: V(0, -0.012, -0.24), sight: V(0, 0.025, -0.05), eject: V(0.02, 0.02, 0.11), butt: 0.62 }); GUNS_LO.mosin = geo; GUN_MATS_LO.mosin = materials; }
   // ── RPG-7 with a separately animated, real PG-7V round
-  { const body = part(models.rpg, 'body'), mag = part(models.rpg, 'mag'); const m = realMaterial(body.mat, 'rpg'); const loaded = flatten(models.rpg); GUNS.rpg = place('rpg', { geo: body.geo, mat: m, muzzle: V(0, 0, -0.51), grip: V(0.007, -0.124, 0.053), fore: V(-0.007, -0.094, 0.189), sight: V(-0.014, 0.097, -0.133), mag: { geo: mag.geo, mat: m, pos: V() }, eject: V(), butt: 0.78 }); GUNS_LO.rpg = loaded.geo; GUN_MATS_LO.rpg = m; }
+  { const body = part(models.rpg, 'body'), mag = part(models.rpg, 'mag'); const m = partSteel('rpg', 'body'), mm = partSteel('rpg', 'mag'); const loaded = flatten(models.rpg); GUNS.rpg = place('rpg', { geo: body.geo, mat: m, muzzle: V(0, 0, -0.51), grip: V(0.007, -0.124, 0.053), fore: V(-0.007, -0.094, 0.189), sight: V(-0.014, 0.097, -0.133), mag: { geo: mag.geo, mat: mm, pos: V() }, eject: V(), butt: 0.78 }); GUNS_LO.rpg = loaded.geo; GUN_MATS_LO.rpg = m; }
   { const r = flatten(models.pg7v); rocketGeometry = r.geo; rocketMaterial = realMaterial(r.mat, 'rocket'); }
 }
 let rocketGeometry: G, rocketMaterial: THREE.MeshStandardMaterial;
