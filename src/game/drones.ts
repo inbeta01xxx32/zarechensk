@@ -60,7 +60,12 @@ export class Drone implements Target {
     if (this.fall) { this.vel.y -= 9.81 * dt; this.vel.multiplyScalar(1 - 0.25 * dt); this.spin.lerp(A.set(5, 3, 7), dt); Bq.setFromEuler(E.set(this.spin.x * dt, this.spin.y * dt, this.spin.z * dt)); this.q.multiply(Bq); }
     else if (this.ai) this.pilot(dt, agl, wind); else if (this.acro && (this.type === 'fpv' || this.type === 'fiber')) this.acroFly(dt, wind); else this.assist(dt, wind, agl);
     const v = this.vel.length(), step = v * dt; if (step > 1e-4) { const d = A.copy(this.vel).divideScalar(v); const h = g.w.phys.ray(this.pos.x, this.pos.y, this.pos.z, d.x, d.y, d.z, step + D.r); const e = this.age > 0.4 ? g.hitBody(this.pos.x, this.pos.y, this.pos.z, d.x, d.y, d.z, h ? h.t : step + D.r, this, this.f, D.r) : null;
-      if (e || (h && h.t < step + D.r)) { const strike = this.type === 'fpv' || this.type === 'fiber'; if (strike && (v > 3.5 || this.fall)) { const p = this.pos.clone().addScaledVector(d, (e ? e.t : h!.t) * 0.9); if (e && !this.fall) e.hit(620, p, d.clone(), null); this.boom(p); return; } if (v > 9 || this.fall) { this.crash(); return; } if (h) { const n = V(h.nx, h.ny, h.nz); this.vel.addScaledVector(n, -1.35 * this.vel.dot(n)); this.pos.addScaledVector(n, 0.03); } else this.vel.multiplyScalar(-0.3); } }
+      if (e || (h && h.t < step + D.r)) { const strike = this.type === 'fpv' || this.type === 'fiber'; if (strike && (v > 3.5 || this.fall)) { const p = this.pos.clone().addScaledVector(d, (e ? e.t : h!.t) * 0.9);
+        // A strike drone that touches a man detonates on him, not sixty metres past him: boom(p, true)
+        // skips the missile hand-off that otherwise makes the airframe fly on and burst behind him.
+        if (e) { const dmg = strike ? (PAYLOADS[this.payload].direct || 620) : Math.min(140, v * 5); if (dmg > 0) e.hit(dmg, p, d.clone(), null); this.boom(p, true); return; }
+        this.boom(p); return; }
+        if (v > 9 || this.fall) { this.crash(); return; } if (h) { const n = V(h.nx, h.ny, h.nz); this.vel.addScaledVector(n, -1.35 * this.vel.dot(n)); this.pos.addScaledVector(n, 0.03); } else this.vel.multiplyScalar(-0.3); } }
     this.pos.addScaledVector(this.vel, dt); const fl = L.h(this.pos.x, this.pos.z) + 0.12; if (this.pos.y < Math.max(fl, WATER)) { if (this.fall || v > 9) { if ((this.type === 'fpv' || this.type === 'fiber') && v > 3.5) this.boom(this.pos); else this.crash(); return; } this.pos.y = Math.max(fl, WATER); this.vel.y = Math.max(0, this.vel.y); this.vel.x *= 0.9; this.vel.z *= 0.9; } if (this.pos.y > 420) this.vel.y = Math.min(0, this.vel.y);
     this.root.position.copy(this.pos); this.root.quaternion.copy(this.q); this.root.visible = !this.piloted || this.type === 'bomber' ? !this.piloted : false; const load = clamp(0.55 + v / D.max * 0.35 + this.acc * 0.02, 0.5, 1.3) * (1 + PAYLOADS[this.payload].mass * 0.06); this.loop.pos.copy(this.pos); this.loop.set(this.piloted ? 0.5 : 1, (this.type === 'bomber' ? 0.55 : this.type === 'recon' ? 0.95 : 0.85) * (0.75 + load * 0.5)); if (this.line && this.age > this.ln * 0.12 && this.ln < 600) { const a = this.line.geometry.attributes.position as THREE.BufferAttribute; a.setXYZ(this.ln, this.pos.x, this.pos.y - 0.1, this.pos.z); a.needsUpdate = true; this.ln++; this.line.geometry.setDrawRange(0, this.ln); }
   }
@@ -91,9 +96,10 @@ export class Drone implements Target {
     this.g.audio.play('click', { bus: 'ui', gain: 0.5, rate: 0.8 }); return true;
   }
   hurt(d: number, by: Target | null) { if (this.gone) return; this.hp -= d; this.g.w.fx.impact('metal', this.pos, UP, 0.6); if (this.hp <= 0) { if (by === this.g.player) this.g.hitmark(true); if (this.f === 1) this.g.droneKilled(by); if ((this.type === 'fpv' || this.type === 'fiber') && Math.random() < 0.4) this.boom(this.pos); else { this.fall = true; this.alive = false; if (this.piloted) this.g.msg('DRONE HIT: LOSING CONTROL', 'warn'); this.vel.add(V(rand(-3, 3), rand(0, 3), rand(-3, 3))); } } else if (by === this.g.player) this.g.hitmark(false); }
-  boom(p: THREE.Vector3) {
+  /** Warhead goes off here. `impact` = it already struck something solid, so it must not fly on as a missile. */
+  boom(p: THREE.Vector3, impact = false) {
     if (this.gone) return; const q = p.clone(), pl = PAYLOADS[this.payload], who = this.ai ? this : this.g.player;
-    if (pl.kind === 'missile' && this.payloadCount > 0) { // the airframe becomes the missile
+    if (pl.kind === 'missile' && this.payloadCount > 0 && !impact) { // the airframe becomes the missile
       const dir = this.vel.lengthSq() > 4 ? this.vel.clone().normalize() : V(0, 0, -1).applyQuaternion(this.q); const aim = q.clone().addScaledVector(dir, 60); this.remove(); this.g.projs.add('missile', q, dir.multiplyScalar(pl.speed), this.f, who, 6, aim, pl.speed); this.g.audio.play('launch', { pos: q, gain: 0.8, rate: 1.2 }); return;
     }
     this.remove(); this.g.explode(q, pl.blast || 2.3, this.f, who);

@@ -3,7 +3,7 @@ import { World } from './game/world';
 import { Game, type GameConfig, type Settings } from './game/game';
 import { MainMenu, Pause, EndScreen, type Screen } from './ui/Menu';
 import { Hud } from './ui/Hud';
-import { MapCanvas, MapOrders } from './ui/Map';
+import { MapCanvas, MapOrders, NukePanel } from './ui/Map';
 import { TouchControls, isTouchDevice } from './ui/Touch';
 import { MISSIONS } from './game/missions';
 
@@ -39,7 +39,8 @@ export default function App() {
     {(mode === 'play' || mode === 'pause' || mode === 'map') && g && <Hud game={g} h={g.hud} />}
     {touch && mode === 'play' && g && <TouchControls game={g} onPause={() => g.pause()} />}
     {mode === 'pause' && g && <Pause key={pauseTab} game={g} initialTab={pauseTab} onResume={resume} onAbort={abort} onMap={() => setMode('map')} settings={settings} setSettings={setSettings} />}
-    {mode === 'map' && g && <div className="overlay map-overlay"><div className="map-head"><div><div className="title-kicker">TACTICAL MAP · 1:24 000</div><h2>VOLKHOVKA DISTRICT</h2></div><div className="mono">{g.gridRef(g.player.pos)}{g.cfg.mode === 'sandbox' && <span> · SHIFT-CLICK TO REDEPLOY</span>}</div></div><MapCanvas game={g} full onTeleport={g.cfg.mode === 'sandbox' ? (x, z) => { g.teleport(x, z); resume(); } : undefined} /><div className="map-bottom"><span>WHITE: YOU · BLUE: FRIENDLY · RED: HOSTILE · YELLOW: DESIGNATED TARGET · GREEN: OBJECTIVE · CLICK TEAMMATE TO SELECT · CLICK GROUND TO ORDER</span><MapOrders game={g} /><button className="btn primary" onClick={resume}>RETURN TO COMBAT</button></div></div>}
+    {mode === 'map' && g && <div className="overlay map-overlay"><div className="map-head"><div><div className="title-kicker">TACTICAL MAP · 1:24 000</div><h2>VOLKHOVKA DISTRICT</h2></div><div className="mono">{g.gridRef(g.player.pos)}{g.cfg.mode === 'sandbox' && <span> · SHIFT-CLICK TO REDEPLOY</span>}</div></div><MapCanvas game={g} full onTeleport={g.cfg.mode === 'sandbox' ? (x, z) => { g.teleport(x, z); resume(); } : undefined} /><div className="map-bottom"><span>WHITE: YOU · BLUE: FRIENDLY · RED: HOSTILE · YELLOW: DESIGNATED TARGET · GREEN: OBJECTIVE · CLICK TEAMMATE TO SELECT · CLICK GROUND TO ORDER · MOUNT VEHICLE LOADS THE SQUAD · SPECIAL WEAPON BOTTOM RIGHT</span><MapOrders game={g} /><button className="btn primary" onClick={resume}>RETURN TO COMBAT</button></div>
+      <NukePanel game={g} onDeploy={resume} /></div>}
     {mode === 'end' && g && <EndScreen win={win} game={g} onRestart={restart} onMenu={abort} onNext={win && g.mission && MISSIONS.findIndex(m => m.id === g.mission?.def.id) < MISSIONS.length - 1 ? next : undefined} />}
     {touch && portrait && mode === 'play' && <div className="rotate-hint"><div className="rot">⟳</div><b>ROTATE TO LANDSCAPE</b><small>Hold your device sideways to play</small></div>}
     <div className="build-tag mono">PROTOTYPE 0.9 · LOCAL SIMULATION</div>

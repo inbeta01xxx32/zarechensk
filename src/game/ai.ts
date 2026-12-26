@@ -3,10 +3,11 @@ import type { Game } from './game';
 import { GUN, type GunId, type Target } from './combat';
 import { Rig, Ragdoll, type PoseIn } from './rig';
 import { WATER } from './land';
+import type { Vehicle } from './vehicles';
 import { clamp, damp, gauss, pick, rand, V, wrapPi } from './util';
 
 export type Role = 'rifle' | 'mg' | 'dmr' | 'at' | 'op';
-export type Order = { kind: 'hold'; p: THREE.Vector3; r: number } | { kind: 'attack'; p: THREE.Vector3; r: number } | { kind: 'follow'; who: Target; r: number };
+export type Order = { kind: 'hold'; p: THREE.Vector3; r: number } | { kind: 'attack'; p: THREE.Vector3; r: number } | { kind: 'follow'; who: Target; r: number } | { kind: 'mount'; p: THREE.Vector3; r: number; v: Vehicle };
 const GUNOF: Record<Role, GunId> = { rifle: 'ak', mg: 'pkm', dmr: 'svd', at: 'rpg', op: 'ak' } as Record<Role, GunId>;
 const A = V(), Bv = V(), C = V(), D = V();
 let NID = 1;
@@ -19,8 +20,27 @@ export class Soldier implements Target {
   chest(o: THREE.Vector3) { return o.set(this.pos.x, this.pos.y + (this.prone > 0.5 ? 0.28 : 1.25 - this.crouch * 0.42), this.pos.z); }
   eye(o: THREE.Vector3) { return o.set(this.pos.x, this.pos.y + (this.prone > 0.5 ? 0.42 : 1.6 - this.crouch * 0.42), this.pos.z); }
 
+  /** Riding in a vehicle: hidden inside the hull, moved with it, not a target of its own. */
+  inVeh: Vehicle | null = null;
+  mount(v: Vehicle) {
+    this.inVeh = v; this.dest = null; this.target = null; this.vel.set(0, 0, 0); this.vy = 0; this.wantProne = 0; this.wantCrouch = 1;
+    this.rig.mesh.visible = false; this.rig.gun.visible = false; this.pos.copy(v.pos);
+    this.order = { kind: 'hold', p: v.pos.clone(), r: 6 };
+  }
+  /** Step out beside the hull, on alternating sides, weapon back in hand. */
+  dismount(v: Vehicle, i = 0) {
+    if (this.inVeh !== v) return; this.inVeh = null;
+    const side = i % 2 ? 1 : -1, off = v.model.size.x + 1.15, c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+    this.pos.set(v.pos.x + c * off * side, v.pos.y + 0.2, v.pos.z - s * off * side);
+    this.pos.y = this.g.w.phys.floor(this.pos.x, this.pos.z, this.pos.y + 1.2, 2.5);
+    this.rig.mesh.visible = true; this.rig.gun.visible = true; this.vel.set(0, 0, 0);
+    this.order = { kind: 'hold', p: this.pos.clone(), r: 14 }; this.dest = null; this.think = 0;
+  }
   update(dt: number) {
-    const g = this.g; this.frame++; this.dist = this.pos.distanceTo(g.w.cam.position); this.marked = Math.max(0, this.marked - dt); this.supp = Math.max(0, this.supp - dt * 0.33); this.aware = Math.max(0, this.aware - dt * 0.05); this.flinch = Math.max(0, this.flinch - dt * 3); this.reload = Math.max(0, this.reload - dt);
+    const g = this.g; this.frame++; this.marked = Math.max(0, this.marked - dt);
+    // riding: the hull carries him, and he has no eyes or weapon of his own until he is out
+    if (this.inVeh) { this.pos.copy(this.inVeh.pos); this.supp = Math.max(0, this.supp - dt * 0.33); this.dist = this.pos.distanceTo(g.w.cam.position); return; }
+    this.dist = this.pos.distanceTo(g.w.cam.position); this.supp = Math.max(0, this.supp - dt * 0.33); this.aware = Math.max(0, this.aware - dt * 0.05); this.flinch = Math.max(0, this.flinch - dt * 3); this.reload = Math.max(0, this.reload - dt);
     this.think -= dt; if (this.think <= 0) { this.think = rand(0.24, 0.42) + (this.dist > 400 ? 0.4 : 0); this.sense(); this.decide(); }
     if (this.legHurt) { this.wantProne = 1; this.wantCrouch = 0; }
     this.move(dt); this.fight(dt); this.animate(dt);
@@ -47,11 +67,26 @@ export class Soldier implements Target {
     if (best) { if (best !== this.target) this.acq = rand(0.35, 0.95) * this.skill * (this.aware > 0.5 ? 0.55 : 1.25) * (g.night ? 1.5 : 1) * (best.kind === 'veh' ? 2.6 : best.kind === 'air' ? 2.2 : 1); this.target = best; this.seen = 1; this.lastKnown.copy(best.pos); this.lastT = g.time; if (this.aware < 1) g.alert(this, best); this.aware = 1; } else { this.seen = 0; if (this.target && (g.time - this.lastT > 9 || !this.target.alive)) this.target = null; }
   }
   private decide() {
-    const g = this.g, o = this.order; const drone = g.incoming(this.pos, this.f); if (drone) { this.wantProne = this.inTrench() ? 0 : 1; this.wantCrouch = 1; if (!this.dest || Math.random() < 0.1) { const a = rand(6.28); this.go(C.copy(this.pos).add(V(Math.cos(a) * 7, 0, Math.sin(a) * 7)), 2); } return; }
+    const g = this.g, o = this.order;
+    // a warhead is on the way and this man is inside the ring: drop everything and run outward
+    const nk = g.nukeThreat(this.pos);
+    if (nk) {
+      this.target = null; this.supp = 0; this.wantProne = 0; this.wantCrouch = 0;
+      if (!this.dest || this.dest.distanceTo(this.pos) < 6) { const a = Math.atan2(this.pos.x - nk.x, this.pos.z - nk.z) + rand(-0.5, 0.5); this.go(C.set(this.pos.x + Math.sin(a) * 80, 0, this.pos.z + Math.cos(a) * 80), 3); }
+      return;
+    }
+    const drone = g.incoming(this.pos, this.f); if (drone) { this.wantProne = this.inTrench() ? 0 : 1; this.wantCrouch = 1; if (!this.dest || Math.random() < 0.1) { const a = rand(6.28); this.go(C.copy(this.pos).add(V(Math.cos(a) * 7, 0, Math.sin(a) * 7)), 2); } return; }
     if (this.role === 'op') { this.wantCrouch = 1; this.wantProne = 0; const d = this.target ? this.target.pos.distanceTo(this.pos) : 999; if (this.target && this.seen && d < 60) { this.role = 'rifle'; } else { this.dest = null; this.droneT -= 0.35; if (this.droneT < 0 && g.enemyDroneOk()) { this.droneT = rand(10, 20); g.launchAi(this); } return; } }
     const center = o.kind === 'follow' ? o.who.pos : o.p; const dc = Math.hypot(center.x - this.pos.x, center.z - this.pos.z); const engaged = !!this.target && g.time - this.lastT < 5; const td = this.target ? this.target.pos.distanceTo(this.pos) : 999;
     this.wantProne = 0; this.wantCrouch = this.supp > 0.4 || (engaged && !this.dest) ? 1 : 0; if (this.supp > 0.85 && !this.inTrench() && !this.inCover) this.wantProne = 1; if (this.role === 'mg' && engaged && !this.dest && !this.inTrench() && td > 40) this.wantProne = 1;
     if (this.dest) return; this.coverT -= 0.33;
+    if (o.kind === 'mount') {
+      const v = o.v;
+      if (this.inVeh || !v.alive || v.crew.length >= v.seats) return;
+      if (Math.hypot(v.pos.x - this.pos.x, v.pos.z - this.pos.z) < v.model.size.z + 2.6) { v.board(this); return; }
+      if (!this.dest) this.go(v.pos, 3);
+      return;
+    }
     if (o.kind === 'follow') { if (dc > o.r) { const a = this.id * 2.4; this.go(C.set(center.x + Math.cos(a) * o.r * 0.6, 0, center.z + Math.sin(a) * o.r * 0.6), dc > 24 ? 3 : 1.4); } return; }
     if (o.kind === 'hold') {
       if (!this.seen && engaged && !this.dest && this.lastKnown.distanceTo(this.pos) > 16 && this.coverT < 0) {
@@ -100,7 +135,8 @@ export class Soldier implements Target {
       const visible = this.seen > 0 && t.alive; const e = this.eye(A); const tp = visible ? t.chest(Bv) : Bv.copy(this.lastKnown).setY(this.lastKnown.y + 1); const d = tp.distanceTo(e); const def = GUN[this.gun]; const tf = d / (def.v0 * 0.85); if (visible) { tp.x += t.vel.x * tf; tp.y += t.vel.y * tf + 4.9 * tf * tf; tp.z += t.vel.z * tf; } if (this.gun === 'rpg') tp.y += d * d * 0.00006;
       yaw = Math.atan2(-(tp.x - e.x), -(tp.z - e.z)); const pi = Math.atan2(tp.y - e.y, Math.hypot(tp.x - e.x, tp.z - e.z)); if (!run) { wantAim = 1; this.pitch = damp(this.pitch, pi, 9, dt); } else yaw = this.heading; const off = Math.abs(wrapPi(yaw - this.yaw));
       const ducked = this.supp > 0.6 && this.inCover; if (ducked && this.pk < g.time) { if (Math.random() < dt * 0.9) this.pk = g.time + rand(1, 2.4); this.wantCrouch = 1; if (this.inTrench()) wantAim = 0; }
-      if (!this.armR && wantAim && off < 0.2 && this.acq < 0 && this.reload <= 0 && this.aim > 0.8 && !(ducked && this.pk < g.time) && g.time - this.lastT < 3.2) {
+      const hold = g.ceasefire; // countdown and aftermath: nobody is shooting, everybody is either running or staring
+      if (!hold && !this.armR && wantAim && off < 0.2 && this.acq < 0 && this.reload <= 0 && this.aim > 0.8 && !(ducked && this.pk < g.time) && g.time - this.lastT < 3.2) {
         if (this.gun === 'rpg') { if (this.rpgT < 0 && d > 14 && visible && (t.kind === 'veh' || (d < 170 && Math.random() < 0.3))) { this.rpgT = rand(8, 15); this.shootRocket(tp, d); this.reload = 5; } }
         else if (this.burst <= 0 && this.pause < 0) { const mg = this.gun === 'pkm'; this.burst = t.kind === 'air' ? Math.round(rand(1, 3)) : this.gun === 'svd' ? 1 : d < 30 ? Math.round(rand(4, 9)) : mg ? Math.round(rand(6, 16)) : Math.round(rand(2, 5)); this.pause = (this.gun === 'svd' ? rand(1.8, 3.4) : mg ? rand(0.6, 1.6) : rand(0.5, 1.6) + d * 0.004) * (visible ? 1 : 1.8); }
         else if (this.burst > 0 && this.nextShot < 0) { this.burst--; this.nextShot = 60 / def.rpm * rand(0.96, 1.08); this.shoot(tp, d, visible); }

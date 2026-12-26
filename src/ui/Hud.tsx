@@ -22,9 +22,12 @@ export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
     {h.contacts?.map((m: any, i: number) => <div key={i} className={'contact ' + (m.f ? 'hostile' : 'friendly')} style={{ left: m.x + '%', top: m.y + '%' }}><i />{m.d < 120 && <small>{m.name}</small>}</div>)}
     {h.dirs?.map((q: any, i: number) => <div key={i} className="damage-arc" style={{ transform: `translate(-50%,-50%) rotate(${-q.a}rad)`, opacity: q.k }} />)}
     {h.hit > 0 && <div className={'hitmark ' + (h.hitKill ? 'kill' : '')}><i /><i /><i /><i /></div>}
+    {h.nukeT > 0 && <div className="nuke-count"><b>NUCLEAR IMPACT</b><span>{Math.max(0, h.nukeT).toFixed(1)}</span><small>ALL UNITS INSIDE THE RING ARE BREAKING CONTACT · NOBODY IS SHOOTING</small></div>}
+    {h.nukeMark && <Mark m={h.nukeMark} cls="marked nuke-mark"><strong>NUCLEAR AIM POINT</strong></Mark>}
+    {h.nukeArm && !(h.nukeT > 0) && <div className="nuke-armed"><b>WARHEAD ARMED</b><span><Key>M</Key> MAP · PLACE AIM POINT</span></div>}
     <div className="messages">{h.messages.map((m: any, i: number) => <div key={i} className={'msg ' + m.kind} style={{ opacity: Math.min(1, m.t) }}>{m.text}</div>)}</div>
     {h.interact && !d && <div className="interact"><Key>F</Key> {h.interact}</div>}
-    {h.time < 35 && !d && <div className="hint-strip">SHIFT sprint · C crouch · Z prone · Q/E lean · R reload · 1-7 weapons · Y next · 8/9 drone · U hangar</div>}
+    {h.time < 35 && !d && <div className="hint-strip">SHIFT sprint · C crouch · Z prone · Q/E lean · R reload · 1-7 weapons · 8/9 drone · F enter · M map & special weapon</div>}
     {d && <DroneHud h={h} />}{h.impact && d && <Mark m={h.impact} cls="impact"><strong>IMPACT</strong></Mark>}
   </div>;
 });
