@@ -33,17 +33,23 @@ export const PLACE = { ak: [0.062, -0.196, -0.40, 0.42], pkm: [0.066, -0.206, -0
 const place = (k: string, g: Omit<GunModel, 'hip' | 'adsZ'>): GunModel => { const p = PLACE[k] ?? PLACE.ak; return { ...g, hip: new THREE.Vector3(p[0], p[1], p[2]), adsZ: p[3] }; };
 
 const OD = 0x4b4f36;
-// The scanned AK-74M / PKM GLBs ship UVs for the pack's own 1K atlas, which we do not have:
-// the bundled placeholder atlas turned the PKM into a flat yellow slab. Bake a dark parkerised
-// gunmetal from the mesh's vertex colours instead - no map, no UV soup.
-const realMaterial = (m: THREE.MeshStandardMaterial, key: string) => {
-  // The AK-74M / PKM ship UVs for the pack's own 1K atlas, which the repository does not have, so their
-  // colour comes from the mesh: COLOR_0 is crevice shading (0.38 in the recesses, 1.0 on outer surfaces)
-  // and this tint is the steel it multiplies. It used to be 0x4a4d44, which put every surface under 0.12
-  // and read as one dead grey — the whole rifle looked untextured. Only this material is touched; every
-  // other weapon keeps its own texture and material exactly as it was.
-  if (key === 'atlas') return fx(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xa8ad97, metalness: 0.66, roughness: 0.48 }), { key: 'gun', snow: 0, wet: 0.4 });
-  const out = fx(m.clone(), { key, snow: 0, wet: 0.35 }); out.color.set(0xffffff);
+// The low-poly SVD keeps its vertex-tint fallback. The AK-74M and PKM opt into the pack's real,
+// locally bundled PBR atlas: their UVs distinguish steel, polymer/wood furniture, the ammo box and
+// brass belt. COLOR_0 remains multiplied in as baked crevice shading (0.38–1.0).
+const realMaterial = (m: THREE.MeshStandardMaterial, key: string, texturedAtlas = false) => {
+  if (key === 'atlas' && !texturedAtlas) return fx(new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xa8ad97, metalness: 0.66, roughness: 0.48 }), { key: 'gun', snow: 0, wet: 0.4 });
+  const out = fx(m.clone(), { key, snow: 0, wet: texturedAtlas ? 0.4 : 0.35 }); out.color.set(0xffffff);
+  if (key === 'atlas') {
+    out.vertexColors = true;
+    out.map = tex.weapons_atlas_albedo;
+    out.normalMap = tex.weapons_atlas_normal;
+    out.metalnessMap = tex.weapons_atlas_metallic;
+    out.roughnessMap = tex.weapons_atlas_roughness;
+    out.normalScale.set(0.85, 0.85);
+    // The atlas already stores each swatch's PBR values; do not multiply them down a second time.
+    out.metalness = 1;
+    out.roughness = 1;
+  }
   return out;
 };
 const orient = (g: G, y: number, x = 0) => { g.rotateY(Math.PI / 2); g.translate(x, -y, 0); g.computeBoundingBox(); return g; };
@@ -63,11 +69,11 @@ export function initModels() {
     // sits behind it and the handguard in front. Landmarks measured off the mesh, not guessed.
     GUNS.ak = place('ak', { geo, mat: akmMat, muzzle: new THREE.Vector3(0, 0.0, -0.45), grip: new THREE.Vector3(0, -0.072, 0.15), fore: new THREE.Vector3(0, -0.012, -0.17), sight: new THREE.Vector3(0, 0.048, -0.02), eject: new THREE.Vector3(0.018, 0.012, 0.02), butt: 0.44 }); GUNS_LO.ak = lo; }
   // ── AK-74M: separate real model and shared weapon atlas
-  { const { geo, mat } = flatten(models.ak74m); orient(geo, 0.137, 0.01); const m = realMaterial(mat, 'atlas'); GUNS.ak74 = place('ak', { geo, mat: m, muzzle: V(0, 0, -0.658), grip: V(0, -0.075, 0.10), fore: V(0, -0.015, -0.23), sight: V(0, 0.052, -0.08), eject: V(0.025, 0.025, -0.02), butt: 0.28 }); GUNS_LO.ak74 = geo; GUN_MATS_LO.ak74 = m; }
+  { const { geo, mat } = flatten(models.ak74m); orient(geo, 0.137, 0.01); const m = realMaterial(mat, 'atlas', true); GUNS.ak74 = place('ak', { geo, mat: m, muzzle: V(0, 0, -0.658), grip: V(0, -0.075, 0.10), fore: V(0, -0.015, -0.23), sight: V(0, 0.052, -0.08), eject: V(0.025, 0.025, -0.02), butt: 0.28 }); GUNS_LO.ak74 = geo; GUN_MATS_LO.ak74 = m; }
   // ── SVD with real PSO-1; a separate low-poly model is used for infantry
   { const { geo, mat } = flatten(models.svd_scoped); const m = realMaterial(mat, 'svd'); const low = flatten(models.svd_real); orient(low.geo, 0.08, 0.003); const lm = realMaterial(low.mat, 'atlas'); GUNS.svd = place('svd', { geo, mat: m, muzzle: V(0, 0, -0.875), grip: V(0.0145, -0.109, 0.108), fore: V(-0.015, -0.021, -0.322), sight: V(-0.0169, 0.0657, -0.1925), eject: V(0.025, 0.025, 0.1), butt: 0.35 }); GUNS_LO.svd = low.geo; GUN_MATS_LO.svd = lm; }
   // ── PKM 7.62 mm: real receiver, belt box and bipod, shared weapon atlas
-  { const { geo, mat } = flatten(models.pkm); orient(geo, 0.10, -0.008); const m = realMaterial(mat, 'atlas'); GUNS.pkm = place('pkm', { geo, mat: m, muzzle: V(0, 0, -0.857), grip: V(0, -0.075, 0.04), fore: V(0, -0.045, -0.32), sight: V(0, 0.075, -0.10), eject: V(-0.05, 0.025, 0.02), butt: 0.33 }); GUNS_LO.pkm = geo; GUN_MATS_LO.pkm = m; }
+  { const { geo, mat } = flatten(models.pkm); orient(geo, 0.10, -0.008); const m = realMaterial(mat, 'atlas', true); GUNS.pkm = place('pkm', { geo, mat: m, muzzle: V(0, 0, -0.857), grip: V(0, -0.075, 0.04), fore: V(0, -0.045, -0.32), sight: V(0, 0.075, -0.10), eject: V(-0.05, 0.025, 0.02), butt: 0.33 }); GUNS_LO.pkm = geo; GUN_MATS_LO.pkm = m; }
   // ── Makarov PM and Mosin-Nagant M91/30: real, separately credited models
   { const { geo, mat } = flatten(models.pm_real); const m = realMaterial(mat, 'pm'); GUNS.pm = place('pm', { geo, mat: m, muzzle: V(0, 0, -0.0723), grip: V(0.012, -0.066, 0.074), fore: V(-0.018, -0.089, 0.085), sight: V(0, 0.015, -0.066), eject: V(0.02, 0.02, -0.025), butt: 0.088 }); GUNS_LO.pm = geo; GUN_MATS_LO.pm = m; }
   { const { geo, mat } = flattenMaterials(models.mosin_real); orient(geo, 0.072); const materials = mat.map(m => { const mm = (m as THREE.MeshStandardMaterial).clone(); return fx(mm, { key: 'mosin', snow: 0, wet: 0.35 }); }); GUNS.mosin = place('mosin', { geo, mat: materials, muzzle: V(0, 0, -0.616), grip: V(0, -0.045, 0.18), fore: V(0, -0.012, -0.24), sight: V(0, 0.025, -0.05), eject: V(0.02, 0.02, 0.11), butt: 0.62 }); GUNS_LO.mosin = geo; GUN_MATS_LO.mosin = materials; }

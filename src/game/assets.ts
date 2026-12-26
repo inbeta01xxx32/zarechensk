@@ -22,10 +22,14 @@ export async function loadAssets(progress: (f: number, label: string) => void) {
   const tick = (l: string) => progress(++done / total, l);
   await Promise.all(tn.map(async n => {
     const im = new Image(); await new Promise<void>((res, rej) => { im.onload = () => res(); im.onerror = () => rej(new Error('image ' + n)); im.src = TEX[n]; });
-    const t = new THREE.Texture(im); t.needsUpdate = true; t.name = n;
+    const t = new THREE.Texture(im); t.name = n;
     if (!n.endsWith('_n') && !n.endsWith('_normal') && !n.endsWith('_metallic') && !n.endsWith('_roughness')) t.colorSpace = THREE.SRGBColorSpace;
     if (!n.startsWith('sky')) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; } else { t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
     if (n === 'foliage') { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
+    // glTF UVs use a top-left origin. The atlas was authored for those UVs; Three's default
+    // HTML-image flip would sample the vertically opposite row of swatches (including yellow).
+    if (n.startsWith('weapons_atlas_')) t.flipY = false;
+    t.needsUpdate = true;
     tex[n] = t; tick('Textures');
   }));
   // Start every model fetch at once (14 MB across twenty files) and parse each one as it lands, so the
