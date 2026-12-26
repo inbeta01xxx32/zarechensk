@@ -85,7 +85,7 @@ class ViewModel {
     this.gun.rotation.set(this.rise + run * -0.42 - this.draw * 0.8 + this.tilt * 0.75 + rs * 0.42 + this.look.y * 0.5 + sy * 0.7 * (1 - a * 0.7) - 0.02 * hk, run * 0.95 + this.look.x * 0.9 + sx * 0.7 * (1 - a * 0.7) + rs * 0.12 + 0.028 * hk, this.roll + run * 0.25 - rs * 0.42 + bx * 1.4 - p.lean * 0.06 - 0.02 * hk, 'YXZ'); this.gun.updateMatrix(); this.rocket.position.copy(this.gun.position); this.rocket.quaternion.copy(this.gun.quaternion); this.rocket.visible = this.id === 'rpg' && (p.mag > 0 || rl > 0.62);
     const gq = q2.copy(this.gun.quaternion).clone(); const tl = (v: THREE.Vector3) => v.applyQuaternion(gq).add(P); const dir = (x: number, y: number, z: number) => V(x, y, z).applyQuaternion(gq); this.muz.copy(G.muzzle); if (setupFor(this.id, p.g.loadout).suppressor) this.muz.z -= 0.15; this.muz.applyQuaternion(gq).add(P);
     // right hand on the pistol grip, index on the trigger
-    const gr = G.grip; const rw = tl(V(gr.x + 0.022, gr.y + 0.006, gr.z + 0.012));
+    const gr = G.grip; const rw = tl(V(gr.x + 0.042, gr.y + 0.006, gr.z + 0.012));
     // palm on the left flank of the grip, fingers wrapping forward and around it
     this.solve(this.arms[1], rw, dir(-0.42, -0.26, -0.87), dir(-1, 0.10, 0.02), V(0.8, -0.9, 0.35), 1.05, p.firing > 0 ? 0.55 : 0.3);
     // left hand: handguard, or working the magazine during a reload
@@ -98,7 +98,7 @@ class ViewModel {
     const contact = tube ? V(fo.x - 0.02, fo.y + 0.005, fo.z + 0.02) : pst ? V(fo.x - 0.03, fo.y - 0.008, fo.z - 0.008) : V(fo.x - 0.024, fo.y - 0.014, fo.z + 0.012);
     const lw = tl(contact); if (!tube && !pst) lw.addScaledVector(F, -0.062).addScaledVector(Pn, -0.017);
     let cl = 1.16; if (rl > 0) { const mg = tl(this.id === 'rpg' ? V(-0.02, -0.03, -0.62) : pst ? V(-0.02, -0.1, 0.02) : V(-0.03, -0.17, -0.02)), away = V(-0.22, -0.52, -0.16), bolt = tl(this.id === 'rpg' ? V(-0.02, -0.05, -0.5) : pst ? V(0.03, 0.035, 0.03) : V(0.045, 0.04, 0.07)); const k = rl; const seg = (a0: number, b0: number) => smooth(a0, b0, k); const w = lw.clone(); lw.lerp(mg, seg(0.06, 0.18)); lw.lerp(away, seg(0.24, 0.36)); lw.lerp(mg, seg(0.44, 0.56)); if (this.id !== 'rpg') { lw.lerp(bolt, seg(0.68, 0.76)); if (k > 0.76 && k < 0.84) lw.z += Math.sin((k - 0.76) / 0.08 * Math.PI) * 0.05; } lw.lerp(w, seg(0.87, 0.98)); cl = 0.62; }
-    this.solve(this.arms[0], lw, F, Pn, V(-0.55, -1, 0.2), cl, 0, -1.2); void def; void X; void Y;
+    this.solve(this.arms[0], lw, F, Pn, V(-0.55, -1, 0.2), cl, 0, -0.45); void def; void X; void Y;
   }
   fire(k: number, ads: number) { this.kickV += 1.15 * k * (1 - ads * 0.35); this.riseV += 0.95 * k * (1 - ads * 0.72); this.roll += gauss() * 0.014 * k; }
 }
