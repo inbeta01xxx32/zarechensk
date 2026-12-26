@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { STRIKE, type Game } from '../game/game';
+import { STRIKE, type CmdMode, type Game } from '../game/game';
 export function MapOrders({ game }: { game: Game }) {
-  const [mode, setMode] = useState(game.cmdMode);
-  const set = (m: 'attack' | 'defend' | 'mount' | 'dismount') => { game.cmdMode = m; setMode(m); };
-  return <div className="map-orders"><button className={`btn ${mode === 'attack' ? 'primary' : ''}`} onClick={() => set('attack')}>ATTACK POINT</button><button className={`btn ${mode === 'defend' ? 'primary' : ''}`} onClick={() => set('defend')}>DEFEND POINT</button><button className={`btn ${mode === 'mount' ? 'primary' : ''}`} onClick={() => set('mount')}>MOUNT VEHICLE</button><button className={`btn ${mode === 'dismount' ? 'primary' : ''}`} onClick={() => set('dismount')}>DISMOUNT</button><button className="btn" onClick={() => { game.selMate = null; }}>CLEAR SELECTION</button></div>;
+  const [mode, setMode] = useState<CmdMode>(game.cmdMode);
+  const set = (m: CmdMode) => { game.cmdMode = m; setMode(m); };
+  return <div className="map-orders"><button className={`btn ${mode === 'attack' ? 'primary' : ''}`} onClick={() => set('attack')}>ATTACK POINT</button><button className={`btn ${mode === 'defend' ? 'primary' : ''}`} onClick={() => set('defend')}>DEFEND POINT</button><button className={`btn ${mode === 'suppress' ? 'primary' : ''}`} onClick={() => set('suppress')}>SUPPRESS AREA</button><button className={`btn ${mode === 'flank' ? 'primary' : ''}`} onClick={() => set('flank')}>FLANK POSITION</button><button className={`btn ${mode === 'mount' ? 'primary' : ''}`} onClick={() => set('mount')}>MOUNT VEHICLE</button><button className={`btn ${mode === 'dismount' ? 'primary' : ''}`} onClick={() => set('dismount')}>DISMOUNT</button><button className="btn" onClick={() => { game.selMate = null; }}>CLEAR SELECTION</button></div>;
 }
 
 /**
