@@ -76,10 +76,29 @@ function nukeBuffer(c: AudioContext): AudioBuffer {
     return Math.tanh((crack + sub * 1.9 + body + rumble + tick) * 1.15) * 0.98;
   });
 }
-/** Countdown tone: one clean, falling beep per second on the run-in. */
-function beepBuffer(c: AudioContext): AudioBuffer {
-  const sr = c.sampleRate; let ph = 0;
-  return synth(c, 0.32, t => { const f = 920 - 300 * Math.min(1, t / 0.28); ph += 2 * Math.PI * f / sr; return Math.sin(ph) * Math.min(1, t / 0.004) * Math.exp(-t * 8) * 0.55; });
+/**
+ * Mechanical escapement, not a synth beep: a hard broadband click with a short metallic ring and a
+ * little body from the case. `tock` is the same mechanism on the other swing — lower and heavier.
+ */
+function tickBuffer(c: AudioContext, tock = false): AudioBuffer {
+  const f1 = tock ? 1160 : 1960, f2 = tock ? 620 : 1120;
+  return synth(c, tock ? 0.17 : 0.12, t => {
+    const n = Math.random() * 2 - 1;
+    const click = n * Math.exp(-t * (tock ? 780 : 950)) * 0.95;
+    const ring = (Math.sin(2 * Math.PI * f1 * t) * 0.5 + Math.sin(2 * Math.PI * f2 * t) * 0.3) * Math.exp(-t * (tock ? 24 : 36));
+    const body = Math.sin(2 * Math.PI * 172 * t) * Math.exp(-t * 58) * (tock ? 0.34 : 0.17);
+    return Math.tanh((click + ring + body) * 1.7) * 0.78;
+  });
+}
+/** Incoming munition: a falling shriek that ends when the missile does. */
+function whistleBuffer(c: AudioContext): AudioBuffer {
+  const sr = c.sampleRate, D = 5.2; let ph = 0;
+  return synth(c, D, t => {
+    const k = t / D, f = 2300 * Math.pow(0.28, k) + 150; ph += 2 * Math.PI * f / sr;
+    const env = Math.min(1, t / 0.3) * Math.min(1, (D - t) / 0.25);
+    const tone = Math.sin(ph) * 0.5 + Math.sin(ph * 2.02) * 0.16;
+    return Math.tanh((tone + (Math.random() * 2 - 1) * 0.07) * env * 1.15) * 0.85;
+  });
 }
 interface Loop { src: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode; p: PannerNode; key: string; pos: THREE.Vector3; base: number; ref: number; rate: number; last: THREE.Vector3; dop: number }
 
@@ -98,7 +117,7 @@ export class Audio {
     this.rev = c.createConvolver(); const n = c.sampleRate * 2.6, ir = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let y = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate; const k = 0.5 * Math.exp(-t * 1.2) + 0.04; y += ((Math.random() * 2 - 1) - y) * k; d[i] = y * Math.exp(-t * 2.5) * (t < 0.03 ? t / 0.03 : 1); } for (const e of [0.11, 0.19, 0.31, 0.47]) { const o = Math.floor((e + ch * 0.017) * c.sampleRate); for (let i = 0; i < 900; i++) d[o + i] += (Math.random() * 2 - 1) * 0.35 * Math.exp(-i / 260) * (1 - e); } }
     this.rev.buffer = ir; this.revIn = c.createGain(); this.revIn.gain.value = 0.5; this.revIn.connect(this.rev); this.rev.connect(this.lp);
     this.ringG = c.createGain(); this.ringG.gain.value = 0; this.ringG.connect(comp);
-    this.buf.synth_shot = shotBuffer(c, false); this.buf.synth_shot_big = shotBuffer(c, true); this.buf.synth_boom = boomBuffer(c, 2.6); this.buf.synth_boom_heavy = heavyBoomBuffer(c); this.buf.synth_thud = boomBuffer(c, 0.9); this.buf.synth_nuke = nukeBuffer(c); this.buf.synth_beep = beepBuffer(c);
+    this.buf.synth_shot = shotBuffer(c, false); this.buf.synth_shot_big = shotBuffer(c, true); this.buf.synth_boom = boomBuffer(c, 2.6); this.buf.synth_boom_heavy = heavyBoomBuffer(c); this.buf.synth_thud = boomBuffer(c, 0.9); this.buf.synth_nuke = nukeBuffer(c); this.buf.synth_tick = tickBuffer(c); this.buf.synth_tock = tickBuffer(c, true); this.buf.synth_whistle = whistleBuffer(c);
     const names = Object.keys(AUDIO); let done = 0; await Promise.all(names.map(async k => { try { this.buf[k] = await c.decodeAudioData(dataToBuffer(AUDIO[k])); } catch (e) { console.warn('[audio] decode failed:', k, e); } const f = ++done / names.length; for (const cb of this.progress) cb(f); })); this.ready = true;
   }
   /** Create/resume the context from a user gesture. Safe to call on every input event. */

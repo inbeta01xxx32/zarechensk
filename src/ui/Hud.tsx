@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import type { Game } from '../game/game';
+import { STRIKE, type Game } from '../game/game';
 import { MapCanvas } from './Map';
 const Key = ({ children }: { children: React.ReactNode }) => <kbd>{children}</kbd>;
 const I = ({ n, s = 18 }: { n: string; s?: number }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{n === 'health' ? <path d="M12 3v18M3 12h18" /> : n === 'nade' ? <><path d="M9 7h6l2 5v6a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4v-6z" /><path d="M10 7V4h5v3M15 4h4v4" /></> : n === 'ew' ? <><path d="M4 12a8 8 0 0 1 16 0M7 12a5 5 0 0 1 10 0M10 12a2 2 0 0 1 4 0M12 14v7" /></> : n === 'link' ? <><path d="M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0M9 17a5 5 0 0 1 6 0M12 21h.01" /></> : n === 'batt' ? <><rect x="3" y="7" width="17" height="10" rx="1" /><path d="M20 10h2v4h-2M6 10v4M9 10v4" /></> : n === 'drop' ? <path d="M12 3C9 8 6 11 6 15a6 6 0 0 0 12 0c0-4-3-7-6-12z" /> : null}</svg>;
@@ -22,12 +22,13 @@ export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
     {h.contacts?.map((m: any, i: number) => <div key={i} className={'contact ' + (m.f ? 'hostile' : 'friendly')} style={{ left: m.x + '%', top: m.y + '%' }}><i />{m.d < 120 && <small>{m.name}</small>}</div>)}
     {h.dirs?.map((q: any, i: number) => <div key={i} className="damage-arc" style={{ transform: `translate(-50%,-50%) rotate(${-q.a}rad)`, opacity: q.k }} />)}
     {h.hit > 0 && <div className={'hitmark ' + (h.hitKill ? 'kill' : '')}><i /><i /><i /><i /></div>}
-    {h.nukeT > 0 && <div className="nuke-count"><b>NUCLEAR IMPACT</b><span>{Math.max(0, h.nukeT).toFixed(1)}</span><small>ALL UNITS INSIDE THE RING ARE BREAKING CONTACT · NOBODY IS SHOOTING</small></div>}
+    {h.nukeT > 0 && <div className="nuke-count"><b>NUCLEAR RELEASE</b><span>{Math.max(0, h.nukeT).toFixed(1)}</span><small>SECONDS · ALL UNITS INSIDE THE RING ARE BREAKING CONTACT</small></div>}
+    {!(h.nukeT > 0) && h.inbound > 0 && <div className="nuke-count"><b>{h.inboundKind === 'icbm' ? 'BALLISTIC IMPACT' : 'CRUISE IMPACT'}</b><span>{Math.max(0, Math.ceil(h.inboundEta))}</span><small>SECONDS · {h.inbound} INBOUND</small></div>}
     {h.nukeMark && <Mark m={h.nukeMark} cls="marked nuke-mark"><strong>NUCLEAR AIM POINT</strong></Mark>}
-    {h.nukeArm && !(h.nukeT > 0) && <div className="nuke-armed"><b>WARHEAD ARMED</b><span><Key>M</Key> MAP · PLACE AIM POINT</span></div>}
+    {h.nukeArm && !(h.nukeT > 0) && <div className="nuke-armed"><b>{STRIKE[h.strikeMode as keyof typeof STRIKE].short} ARMED</b><span><Key>M</Key> MAP · PLACE AIM POINT</span></div>}
     <div className="messages">{h.messages.map((m: any, i: number) => <div key={i} className={'msg ' + m.kind} style={{ opacity: Math.min(1, m.t) }}>{m.text}</div>)}</div>
     {h.interact && !d && <div className="interact"><Key>F</Key> {h.interact}</div>}
-    {h.time < 35 && !d && <div className="hint-strip">SHIFT sprint · C crouch · Z prone · Q/E lean · R reload · 1-7 weapons · 8/9 drone · F enter · M map & special weapon</div>}
+    {h.time < 35 && !d && <div className="hint-strip">SHIFT sprint · C crouch · Z prone · Q/E lean · R reload · 1-7 weapons · 8/9 drone · F enter · M map & special weapon · F2 screenshot</div>}
     {d && <DroneHud h={h} />}{h.impact && d && <Mark m={h.impact} cls="impact"><strong>IMPACT</strong></Mark>}
   </div>;
 });
