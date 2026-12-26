@@ -88,9 +88,14 @@ class ViewModel {
     // palm on the left flank of the grip, fingers wrapping forward and around it
     this.solve(this.arms[1], rw, dir(-0.42, -0.26, -0.87), dir(-1, 0.10, 0.02), V(0.8, -0.9, 0.35), 1.05, p.firing > 0 ? 0.55 : 0.3);
     // left hand: handguard, or working the magazine during a reload
-    const fo = G.fore, pst = this.id === 'pm'; const lp = this.id === 'rpg' ? V(fo.x - 0.02, fo.y + 0.005, fo.z + 0.02) : pst ? V(fo.x - 0.03, fo.y - 0.008, fo.z - 0.008) : V(fo.x - 0.01, fo.y - 0.03, fo.z + 0.01); const lw = tl(lp);
+    const fo = G.fore, pst = this.id === 'pm', tube = this.id === 'rpg';
     // support hand comes up under the handguard: palm up, fingers reaching across to the far side
-    let F = dir(0.88, -0.10, -0.26), Pn = dir(0.16, 0.96, 0.06); if (this.id === 'rpg') { F = dir(0.12, -0.24, -1); Pn = dir(1, 0.05, 0.02); } else if (pst) { F = dir(0.3, -0.3, -0.9); Pn = dir(0.9, 0.3, 0.1); }
+    let F = dir(0.94, -0.05, -0.22), Pn = dir(0.10, 0.99, 0.04); if (tube) { F = dir(0.12, -0.24, -1); Pn = dir(1, 0.05, 0.02); } else if (pst) { F = dir(0.3, -0.3, -0.9); Pn = dir(0.9, 0.3, 0.1); }
+    // The palm has to sit on the forend, not the wrist. The hand reaches 0.15 m from the wrist bone, so a
+    // wrist parked on the handguard threw the whole hand through its far side. Aim the palm first, then
+    // back the wrist off by half a hand along the fingers and by the palm's thickness along its normal.
+    const contact = tube ? V(fo.x - 0.02, fo.y + 0.005, fo.z + 0.02) : pst ? V(fo.x - 0.03, fo.y - 0.008, fo.z - 0.008) : V(fo.x - 0.004, fo.y - 0.014, fo.z + 0.012);
+    const lw = tl(contact); if (!tube && !pst) lw.addScaledVector(F, -0.062).addScaledVector(Pn, -0.017);
     let cl = 1.16; if (rl > 0) { const mg = tl(this.id === 'rpg' ? V(-0.02, -0.03, -0.62) : pst ? V(-0.02, -0.1, 0.02) : V(-0.03, -0.17, -0.02)), away = V(-0.22, -0.52, -0.16), bolt = tl(this.id === 'rpg' ? V(-0.02, -0.05, -0.5) : pst ? V(0.03, 0.035, 0.03) : V(0.045, 0.04, 0.07)); const k = rl; const seg = (a0: number, b0: number) => smooth(a0, b0, k); const w = lw.clone(); lw.lerp(mg, seg(0.06, 0.18)); lw.lerp(away, seg(0.24, 0.36)); lw.lerp(mg, seg(0.44, 0.56)); if (this.id !== 'rpg') { lw.lerp(bolt, seg(0.68, 0.76)); if (k > 0.76 && k < 0.84) lw.z += Math.sin((k - 0.76) / 0.08 * Math.PI) * 0.05; } lw.lerp(w, seg(0.87, 0.98)); cl = 0.62; }
     this.solve(this.arms[0], lw, F, Pn, V(-0.55, -1, 0.2), cl); void def; void X; void Y;
   }
