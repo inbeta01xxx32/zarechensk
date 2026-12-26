@@ -94,7 +94,7 @@ class ViewModel {
     // The palm has to sit on the forend, not the wrist. The hand reaches 0.15 m from the wrist bone, so a
     // wrist parked on the handguard threw the whole hand through its far side. Aim the palm first, then
     // back the wrist off by half a hand along the fingers and by the palm's thickness along its normal.
-    const contact = tube ? V(fo.x - 0.02, fo.y + 0.005, fo.z + 0.02) : pst ? V(fo.x - 0.03, fo.y - 0.008, fo.z - 0.008) : V(fo.x - 0.004, fo.y - 0.014, fo.z + 0.012);
+    const contact = tube ? V(fo.x - 0.02, fo.y + 0.005, fo.z + 0.02) : pst ? V(fo.x - 0.03, fo.y - 0.008, fo.z - 0.008) : V(fo.x - 0.024, fo.y - 0.014, fo.z + 0.012);
     const lw = tl(contact); if (!tube && !pst) lw.addScaledVector(F, -0.062).addScaledVector(Pn, -0.017);
     let cl = 1.16; if (rl > 0) { const mg = tl(this.id === 'rpg' ? V(-0.02, -0.03, -0.62) : pst ? V(-0.02, -0.1, 0.02) : V(-0.03, -0.17, -0.02)), away = V(-0.22, -0.52, -0.16), bolt = tl(this.id === 'rpg' ? V(-0.02, -0.05, -0.5) : pst ? V(0.03, 0.035, 0.03) : V(0.045, 0.04, 0.07)); const k = rl; const seg = (a0: number, b0: number) => smooth(a0, b0, k); const w = lw.clone(); lw.lerp(mg, seg(0.06, 0.18)); lw.lerp(away, seg(0.24, 0.36)); lw.lerp(mg, seg(0.44, 0.56)); if (this.id !== 'rpg') { lw.lerp(bolt, seg(0.68, 0.76)); if (k > 0.76 && k < 0.84) lw.z += Math.sin((k - 0.76) / 0.08 * Math.PI) * 0.05; } lw.lerp(w, seg(0.87, 0.98)); cl = 0.62; }
     this.solve(this.arms[0], lw, F, Pn, V(-0.55, -1, 0.2), cl); void def; void X; void Y;
