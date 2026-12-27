@@ -121,6 +121,7 @@ export class Game {
     this.recorder = new ClipRecorder(w.gl.domElement, this.audio);
     this.recorder.onError = message => this.msg(message, 'warn', 4);
     this.recorder.onSaved = filename => this.msg(`Clip saved to downloads · ${filename}`, 'good', 4);
+    this.recorder.onEnd = () => this.w.setRecording(false);
     this.player = new Player(this); this.player.init(); this.bul = new Ballistics(this); this.projs = new Projectiles(this); w.scene.add(this.supplyGroup);
     w.fx.onShell = p => { if (p.distanceToSquared(w.cam.position) < 64) this.audio.play('shell', { pos: p, gain: 0.25, rate: rand(0.8, 1.3) }); };
     // rebinding happens from a menu; the running game picks the new table up when it changes
@@ -556,7 +557,17 @@ export class Game {
       if (this.recorder.stop()) this.msg('Clip stopping · download starts when encoding finishes', 'info', 3);
       return;
     }
-    if (this.recorder.start(this.clipSeconds)) this.msg(`Recording ${this.clipSeconds}s clip · F4 to stop`, 'good', 3);
+    // Resize before captureStream() so the encoder never inherits a high-DPI canvas. The world
+    // keeps the player's selected settings and restores them from recorder.onEnd.
+    this.w.setRecording(true);
+    try {
+      if (this.recorder.start(this.clipSeconds)) this.msg(`Recording ${this.clipSeconds}s GoPro clip · F4 to stop`, 'good', 3);
+      else this.w.setRecording(false);
+    } catch {
+      this.recorder.cancel();
+      this.w.setRecording(false);
+      this.msg('Could not start video recording', 'warn', 4);
+    }
   }
 
   /** Save the current frame as a PNG into the browser's download folder. */

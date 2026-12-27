@@ -46,6 +46,22 @@ cells over 12 000 points.
 4. A 60 Hz display only needs 16.7 ms per frame. If the tag reads 30 FPS / 33 ms, the renderer is the
    bottleneck. There is nothing else in the loop: the game is single-player only.
 
+## F4 clip recording
+
+Clip recording is a temporary renderer mode, not a change to the player's saved graphics settings.
+
+| recording cost | what it does now |
+| --- | --- |
+| a high-DPI canvas could give the encoder a very large frame | capture is capped at **640×360**, while the selected render resolution is preserved for normal gameplay |
+| the selected preset could keep AO, bloom, MSAA and dense vegetation alive during encoding | recording uses the **low** preset and disables FXAA as well; the selected preset returns when the clip ends |
+| VP9 and 30 fps encoding competed with the renderer | capture is capped at **20 fps**, with **VP8-first** codec selection and a modest 1.2 Mbps target |
+| a clean image did not convey the requested body-camera look | the final composite adds a 160×90 scene lookup grid, colour grading, noise and vignette only while recording |
+
+Stopping, cancelling or failing to start a clip restores the selected quality and resolution and disconnects
+the audio capture tap. The 2–60 second duration control, early stop, automatic stop and browser download
+are unchanged. These are overhead reductions rather than a hardware benchmark; check the result on the
+target device as well.
+
 ## Build shapes
 
 * `npm run build` — the normal build that GitHub Pages serves: small HTML + separate cached assets.
