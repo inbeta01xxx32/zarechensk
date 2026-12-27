@@ -3,7 +3,10 @@ import type { Audio } from './audio';
 export const CLIP_MIN_SECONDS = 2;
 export const CLIP_MAX_SECONDS = 60;
 export const DEFAULT_CLIP_SECONDS = 10;
-export const CLIP_FRAME_RATE = 20;
+export const CLIP_FRAME_RATE = 30;
+export const CLIP_VIDEO_BITRATE = 500000;
+export const CLIP_MAX_WIDTH = 426;
+export const CLIP_MAX_HEIGHT = 240;
 
 export const clampClipSeconds = (value: number) => Number.isFinite(value)
   ? Math.max(CLIP_MIN_SECONDS, Math.min(CLIP_MAX_SECONDS, Math.round(value)))
@@ -45,7 +48,7 @@ export function downloadBlob(blob: Blob, filename: string) {
 function mimeType(withAudio: boolean) {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
   const candidates = withAudio
-    // VP8 is cheaper to encode and suits the deliberately low-quality GoPro look.
+    // VP8 keeps the low-bitrate encoder inexpensive; retain fallbacks for other browsers.
     ? ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4;codecs=avc1,mp4a', 'video/mp4']
     : ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm', 'video/mp4'];
   return candidates.find(t => { try { return MediaRecorder.isTypeSupported(t); } catch { return false; } }) ?? '';
@@ -114,9 +117,9 @@ export class ClipRecorder {
       return false;
     }
     const type = mimeType(stream.getAudioTracks().length > 0);
-    // The recording renderer is capped at 640×360. A fixed, modest bitrate keeps the encoder
-    // from competing with the game for CPU/GPU time on high-DPI displays.
-    const videoBitsPerSecond = 1200000;
+    // The recording renderer is capped at roughly 240p. Keep the bitrate low without making the
+    // image unusable: tracers, muzzle flashes and other gameplay details still need enough bits.
+    const videoBitsPerSecond = CLIP_VIDEO_BITRATE;
     let recorder: MediaRecorder;
     try { recorder = type ? new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond }) : new MediaRecorder(stream, { videoBitsPerSecond }); }
     catch {
@@ -159,7 +162,7 @@ export class ClipRecorder {
     return true;
   }
 
-  /** Hand the latest rendered canvas frame to the encoder, at most 20 times per second. */
+  /** Hand the latest rendered canvas frame to the encoder, at most 30 times per second. */
   captureFrame(): void {
     const s = this.session;
     if (!s || s.saving || s.cancelled || s.finalized || s.recorder.state !== 'recording') return;

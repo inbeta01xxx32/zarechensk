@@ -558,10 +558,10 @@ export class Game {
       return;
     }
     // Resize before captureStream() so the encoder never inherits a high-DPI canvas. The world
-    // keeps the player's selected settings and restores them from recorder.onEnd.
+    // keeps the player's preset untouched and restores the normal render size from recorder.onEnd.
     this.w.setRecording(true);
     try {
-      if (this.recorder.start(this.clipSeconds)) this.msg(`Recording ${this.clipSeconds}s GoPro clip · F4 to stop`, 'good', 3);
+      if (this.recorder.start(this.clipSeconds)) this.msg(`Recording ${this.clipSeconds}s clip · F4 to stop`, 'good', 3);
       else this.w.setRecording(false);
     } catch {
       this.recorder.cancel();
