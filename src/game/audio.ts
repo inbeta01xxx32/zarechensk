@@ -6,34 +6,24 @@ import type { Surf } from './phys';
 export type GunSound = 'ak' | 'mg' | 'svd' | 'mosin' | 'pm' | 'rpg';
 const SOUND = 343;
 /**
- * Each inventory weapon has its own recorded near/mid/far family. The source recordings are
- * documented in src/assets/CREDITS.md; stand-ins are identified there rather than being presented
- * as recordings of the exact weapon model.
+ * Recorded near/mid/far families. The project-supplied takes are used for the weapons they name;
+ * Mosin and RPG retain their separately documented recorded families because gunsounds/ has no
+ * matching files. `indoor`/`outdoor` select the supplied AKM room or exterior take.
  */
-const GUN_SETS: Record<GunSound, { own: string[]; close: string[]; mid: string[]; far: string[]; gain: number; big: boolean }> = {
-  ak: { own: ['ak0', 'ak1', 'ak2', 'ak3'], close: ['ak0', 'ak1', 'ak2', 'ak3'], mid: ['ak_mid0', 'ak_mid1'], far: ['ak_far0', 'ak_far1'], gain: 1.25, big: false },
-  mg: { own: ['mg0', 'mg1', 'mg2'], close: ['mg0', 'mg1', 'mg2'], mid: ['mg_mid0'], far: ['mg_far0', 'mg_far1'], gain: 1.3, big: true },
-  svd: { own: ['svd0', 'svd1'], close: ['svd0', 'svd1'], mid: ['svd_mid0'], far: ['svd_far0', 'svd_far1'], gain: 1.35, big: true },
-  mosin: { own: ['mosin0', 'mosin1', 'mosin2'], close: ['mosin0', 'mosin1', 'mosin2'], mid: ['mosin_mid0'], far: ['mosin_far0', 'mosin_far1'], gain: 1.4, big: true },
-  pm: { own: ['pm0', 'pm1', 'pm2'], close: ['pm0', 'pm1', 'pm2'], mid: ['pm_mid0'], far: ['pm_far0', 'pm_far1'], gain: 0.95, big: false },
-  rpg: { own: ['rpg0', 'rpg1'], close: ['rpg0', 'rpg1'], mid: ['rpg_mid0'], far: ['rpg_far0', 'rpg_far1'], gain: 1.1, big: true },
+interface GunSet { own: string[]; close: string[]; mid: string[]; far: string[]; gain: number; indoor?: string[]; outdoor?: string[] }
+const GUN_SETS: Record<GunSound, GunSet> = {
+  ak: { own: ['akm_outdoors'], close: ['akm_outdoors'], mid: ['akm_outdoors'], far: ['akm_outdoors'], indoor: ['akm_indoor'], outdoor: ['akm_outdoors'], gain: 0.9 },
+  mg: { own: ['pkm_single'], close: ['pkm_single'], mid: ['pkm_single'], far: ['pkm_single'], gain: 1.0 },
+  svd: { own: ['svd_fire'], close: ['svd_fire'], mid: ['svd_fire'], far: ['svd_fire'], gain: 0.9 },
+  mosin: { own: ['mosin0', 'mosin1', 'mosin2'], close: ['mosin0', 'mosin1', 'mosin2'], mid: ['mosin_mid0'], far: ['mosin_far0', 'mosin_far1'], gain: 1.1 },
+  pm: { own: ['makarov_fire'], close: ['makarov_fire'], mid: ['makarov_fire'], far: ['makarov_fire'], gain: 0.72 },
+  rpg: { own: ['rpg0', 'rpg1'], close: ['rpg0', 'rpg1'], mid: ['rpg_mid0'], far: ['rpg_far0', 'rpg_far1'], gain: 1.1 },
 };
 /** Procedural one-shot buffer: f(t, i) returns a sample in -1..1 for time t (seconds). */
 function synth(c: BaseAudioContext & { sampleRate: number; createBuffer(ch: number, len: number, sr: number): AudioBuffer }, dur: number, f: (t: number, i: number) => number): AudioBuffer {
   const n = Math.floor(c.sampleRate * dur), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
   for (let i = 0; i < n; i++) d[i] = f(i / c.sampleRate, i);
   return b;
-}
-/** Punchy player-facing gunshot: hard transient crack, low body and a pitch-dropping thump. */
-function shotBuffer(c: AudioContext, big: boolean): AudioBuffer {
-  let ph = 0, lp = 0, pn = 0; const sr = c.sampleRate;
-  return synth(c, big ? 0.7 : 0.45, t => {
-    const n = Math.random() * 2 - 1, hp = n - pn; pn = n;
-    const crack = hp * Math.exp(-t * 850) * 1.1;
-    lp += (n - lp) * (big ? 0.05 : 0.1); const body = lp * Math.exp(-t * (big ? 12 : 20)) * (big ? 1.5 : 1.2);
-    const fr = (big ? 75 : 105) * Math.exp(-t * 10) + 30; ph += 2 * Math.PI * fr / sr; const thump = Math.sin(ph) * Math.exp(-t * (big ? 6 : 9)) * (big ? 1.5 : 1.0);
-    return Math.tanh((crack + body + thump) * 1.8) * 0.92;
-  });
 }
 /** Explosion sub-bass: a falling sine plus a long filtered rumble tail. */
 function boomBuffer(c: AudioContext, dur: number): AudioBuffer {
@@ -130,8 +120,8 @@ export class Audio {
     this.rev = c.createConvolver(); const n = c.sampleRate * 2.6, ir = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let y = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate; const k = 0.5 * Math.exp(-t * 1.2) + 0.04; y += ((Math.random() * 2 - 1) - y) * k; d[i] = y * Math.exp(-t * 2.5) * (t < 0.03 ? t / 0.03 : 1); } for (const e of [0.11, 0.19, 0.31, 0.47]) { const o = Math.floor((e + ch * 0.017) * c.sampleRate); for (let i = 0; i < 900; i++) d[o + i] += (Math.random() * 2 - 1) * 0.35 * Math.exp(-i / 260) * (1 - e); } }
     this.rev.buffer = ir; this.revIn = c.createGain(); this.revIn.gain.value = 0.5; this.revIn.connect(this.rev); this.rev.connect(this.lp);
     this.ringG = c.createGain(); this.ringG.gain.value = 0; this.ringG.connect(comp);
-    this.buf.synth_shot = shotBuffer(c, false); this.buf.synth_shot_big = shotBuffer(c, true); this.buf.synth_boom = boomBuffer(c, 2.6); this.buf.synth_boom_heavy = heavyBoomBuffer(c); this.buf.synth_thud = boomBuffer(c, 0.9); this.buf.synth_nuke = nukeBuffer(c); this.buf.synth_tick = tickBuffer(c); this.buf.synth_tock = tickBuffer(c, true); this.buf.synth_whistle = whistleBuffer(c);
-    // Fetch/decode a few at a time: decoding all 71 clips at once blocks the main thread for long enough to be felt.
+    this.buf.synth_boom = boomBuffer(c, 2.6); this.buf.synth_boom_heavy = heavyBoomBuffer(c); this.buf.synth_thud = boomBuffer(c, 0.9); this.buf.synth_nuke = nukeBuffer(c); this.buf.synth_tick = tickBuffer(c); this.buf.synth_tock = tickBuffer(c, true); this.buf.synth_whistle = whistleBuffer(c);
+    // Fetch/decode a few at a time: decoding every clip at once blocks the main thread for long enough to be felt.
     const names = Object.keys(AUDIO); let done = 0, next = 0;
     const worker = async () => { for (let i = next++; i < names.length; i = next++) { const k = names[i]; try { this.buf[k] = await c.decodeAudioData(await loadBuffer(AUDIO[k])); } catch (e) { console.warn('[audio] decode failed:', k, e); } const f = ++done / names.length; for (const cb of this.progress) cb(f); } };
     await Promise.all(Array.from({ length: Math.min(6, names.length) }, worker)); this.ready = true;
@@ -150,7 +140,12 @@ export class Audio {
     this.deaf = Math.max(0, this.deaf - dt * 0.75); const cutoff = this.deaf > 0.01 ? 22000 * Math.pow(0.22, Math.min(1, this.deaf)) : 22000; this.lp.frequency.setTargetAtTime(cutoff, t, 0.08); this.ringG.gain.setTargetAtTime(this.deaf > 0.5 ? (this.deaf - 0.5) * 0.018 : 0, t, 0.08); if (this.deaf < 0.02 && this.ring) { this.ring.stop(); this.ring2?.stop(); this.ring.disconnect(); this.ring2?.disconnect(); this.ring = this.ring2 = null; }
     for (const L of this.loops) { const d = L.pos.distanceTo(this.ear); if (dt > 0) { const v = (L.last.distanceTo(this.ear) - d) / dt; L.dop += (clamp(1 + v / SOUND, 0.7, 1.4) - L.dop) * Math.min(1, dt * 6); } L.last.copy(L.pos); L.p.positionX.value = L.pos.x; L.p.positionY.value = L.pos.y; L.p.positionZ.value = L.pos.z; L.f.frequency.value = this.air(d); L.src.playbackRate.value = L.rate * L.dop; }
     // the war elsewhere: sporadic far artillery and rifle fire on the horizon
-    if (this.war > 0) { this.nextFar -= dt * this.war; if (this.nextFar < 0) { this.nextFar = rand(1.2, 7); const a = Math.random() * 6.28, d = rand(900, 2600), p = new THREE.Vector3(this.ear.x + Math.cos(a) * d, 20, this.ear.z + Math.sin(a) * d); const r = Math.random(); if (r < 0.4) { const n = 1 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) this.farBoom(p, rand(0.25, 0.6), i * rand(0.4, 1.4)); } else { const mg = Math.random() < 0.5, n = mg ? 5 + Math.floor(Math.random() * 9) : 1 + Math.floor(Math.random() * 5), gap = mg ? 0.09 : rand(0.1, 0.5); for (let i = 0; i < n; i++) this.play(pick(mg ? ['mg_far0', 'mg_far1'] : ['ak_far0', 'ak_far1']), { pos: p, gain: rand(0.10, 0.2), delay: i * gap * rand(0.95, 1.05), raw: true, rate: rand(0.94, 1.03) }); } } }
+    if (this.war > 0) { this.nextFar -= dt * this.war; if (this.nextFar < 0) { this.nextFar = rand(1.2, 7); const a = Math.random() * 6.28, d = rand(900, 2600), p = new THREE.Vector3(this.ear.x + Math.cos(a) * d, 20, this.ear.z + Math.sin(a) * d); const r = Math.random(); if (r < 0.4) { const n = 1 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) this.farBoom(p, rand(0.25, 0.6), i * rand(0.4, 1.4)); } else {
+        // The auto takes already contain a burst. Play one distant burst rather than
+        // stacking several copies of a single-shot recording on every simulated round.
+        const mg = Math.random() < 0.5;
+        this.play(mg ? 'pkm_auto' : 'akm_auto4shots', { pos: p, gain: rand(mg ? 0.10 : 0.07, mg ? 0.18 : 0.13), raw: true, rate: rand(0.94, 1.03), lp: this.air(d), wet: 0.15 });
+      } } }
   }
   private air(d: number) { return clamp(20000 * Math.exp(-d / 190) + 420, 300, 20000); }
   private farBoom(p: THREE.Vector3, g: number, delay: number) { this.play(pick(['exp_far0', 'exp_far1', 'exp_far2', 'art0', 'art1']), { pos: p, gain: g, delay, raw: true, rate: rand(0.7, 0.95) }); }
@@ -167,24 +162,24 @@ export class Audio {
     this.live.add(s); s.onended = () => { this.live.delete(s); for (const n of nodes) n.disconnect(); }; s.start(c.currentTime + delay);
   }
 
-  /** Gun report built from the right recording for the range, plus the outdoor slap-back. */
-  gun(kind: GunSound, pos: THREE.Vector3, own = false) {
+  /** Gun report built from the right recording for the range, plus environment-dependent reverb. */
+  gun(kind: GunSound, pos: THREE.Vector3, own = false, indoor = false) {
     const set = GUN_SETS[kind], d = pos.distanceTo(this.ear), r = rand(0.96, 1.05);
+    const take = (bucket: 'own' | 'close' | 'mid') => {
+      const environmental = indoor ? set.indoor : set.outdoor;
+      return environmental?.length ? pick(environmental) : pick(set[bucket]);
+    };
     if (own) {
-      this.play(pick(set.own), { gain: set.gain, rate: r, wet: 0.7, prio: true });
-      // The rocket's source already contains its launch motor. Keep the synthetic body only as a
-      // low-level transient layer for the small arms, not as a replacement for a recording.
-      if (kind !== 'rpg') {
-        this.play(set.big ? 'synth_shot_big' : 'synth_shot', { gain: kind === 'pm' ? 0.42 : 0.72, rate: r * rand(0.96, 1.04), wet: 0.55, prio: true });
-        if (set.big) this.play('synth_thud', { gain: kind === 'mg' ? 0.28 : 0.42, rate: rand(0.95, 1.05), wet: 0.5, prio: true });
-      } else this.play('launch', { gain: 0.38, rate: 0.82, wet: 0.4, prio: true });
+      // Small arms use the recording itself; no synthetic shot is layered over the transient.
+      this.play(take('own'), { gain: set.gain, rate: r, wet: indoor ? 0.85 : 0.35, prio: true });
+      if (kind === 'rpg') this.play('launch', { gain: 0.38, rate: 0.82, wet: 0.4, prio: true });
       return;
     }
     const bucket = `${kind}:${Math.round(pos.x / 8)}:${Math.round(pos.z / 8)}`, now = this.ctx?.currentTime ?? 0; if (this.voices > 24 && now - (this.shotAt.get(bucket) ?? -99) < (d < 75 ? 0.065 : 0.18)) return; this.shotAt.set(bucket, now); if (this.shotAt.size > 96) this.shotAt.delete(this.shotAt.keys().next().value!);
     const close = clamp(1 - (d - 25) / 55, 0, 1), far = clamp((d - 170) / 260, 0, 1), mid = Math.max(0, 1 - close * 0.75) * (1 - far);
-    if (close > 0) this.play(pick(set.close), { pos, gain: close * 0.85, ref: 14, rate: r, wet: 0.3 });
-    if (mid > 0 && (close < 0.65 || this.voices < 28)) this.play(pick(set.mid), { pos, gain: mid * 0.9, ref: 26, rate: r, wet: 0.4 });
-    if (far > 0 && (mid < 0.65 || this.voices < 28)) this.play(pick(set.far), { pos, gain: far * clamp(0.62 * (1 - (d - 200) / 2200), 0.08, 0.6), raw: true, rate: r });
+    if (close > 0) this.play(take('close'), { pos, gain: close * 0.85, ref: 14, rate: r, wet: indoor ? 0.65 : 0.3 });
+    if (mid > 0 && (close < 0.65 || this.voices < 28)) this.play(take('mid'), { pos, gain: mid * 0.9, ref: 26, rate: r, wet: indoor ? 0.75 : 0.4 });
+    if (far > 0 && (mid < 0.65 || this.voices < 28)) this.play(pick(set.far), { pos, gain: far * clamp(0.62 * (1 - (d - 200) / 2200), 0.08, 0.6), raw: true, rate: r, lp: this.air(d), wet: 0.15 });
   }
   explosion(pos: THREE.Vector3, size: number) {
     const d = pos.distanceTo(this.ear); const big = size > 3.6, mega = size >= 6.5; const ref = mega ? 58 : big ? 34 : 14;

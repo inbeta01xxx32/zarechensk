@@ -167,8 +167,9 @@ export function wheelGeo(r: number, w: number): G { return (cache[`w${r}_${w}`] 
 
 // ───────────────────────────── drones (−Z forward)
 export type DroneKind = 'fpv' | 'fiber' | 'recon' | 'bomber' | 'shahed';
-export function droneModel(kind: DroneKind): { body: G; rotors: [number, number, number][]; R: number } {
-  const c = cache as unknown as Record<string, { body: G; rotors: [number, number, number][]; R: number }>;
+export interface DroneModel { body: G; rotors: [number, number, number][]; R: number; propeller?: { geo: G; pos: [number, number, number]; radius: number } }
+export function droneModel(kind: DroneKind): DroneModel {
+  const c = cache as unknown as Record<string, DroneModel>;
   if (kind === 'shahed') {
     // An original, deliberately approximate Shahed-136-class airframe: a long fuselage, cropped
     // delta wing, wingtip rudders and a rear pusher propeller. This is not represented as a real
@@ -185,11 +186,15 @@ export function droneModel(kind: DroneKind): { body: G; rotors: [number, number,
     wing.rotateX(Math.PI / 2); wing.translate(0, 0.12, 0); parts.push(col(wing, skin));
     parts.push(col(cyl(0.17, 0.21, 0.62, 12, 'z'), dark).translate(0, 0.18, 1.35));
     parts.push(col(cyl(0.12, 0.12, 0.08, 12, 'z'), metal).translate(0, 0.18, 1.69));
-    const blade = bev(0.075, 1.05, 0.035, 0.008); parts.push(col(mv(blade, 0, 0.18, 1.75, 0, 0, 0.35), metal));
-    const blade2 = bev(0.075, 1.05, 0.035, 0.008); parts.push(col(mv(blade2, 0, 0.18, 1.75, 0, 0, 0.35 + Math.PI / 2), metal));
+    parts.push(col(cyl(0.09, 0.09, 0.12, 12, 'z'), metal).translate(0, 0.18, 1.75));
+    // Keep the two-blade pusher propeller separate from the airframe. Opposed pitch on the
+    // half blades gives it a useful visual spin instead of a static cross merged into the hull.
+    const upper = bev(0.075, 0.56, 0.035, 0.008); upper.rotateY(0.22); upper.translate(0, 0.28, 0);
+    const lower = bev(0.075, 0.56, 0.035, 0.008); lower.rotateY(-0.22); lower.rotateZ(Math.PI); lower.translate(0, -0.28, 0);
+    const propeller = merge([col(upper, metal), col(lower, metal)]);
     for (const s of [-1, 1]) parts.push(col(mv(bev(0.055, 0.42, 0.62, 0.008), s * 1.34, 0.34, 0.66, -0.12, 0, s * 0.12), dark));
     parts.push(col(bev(0.22, 0.12, 0.42, 0.015), dark).translate(0, 0.38, -0.35));
-    return (c.dshahed = { body: merge(parts), rotors: [], R: 1.5 });
+    return (c.dshahed = { body: merge(parts), rotors: [], R: 1.5, propeller: { geo: propeller, pos: [0, 0.18, 1.75], radius: 0.56 } });
   }
   if (c['d' + kind]) return c['d' + kind]; const CF = 0x141517; let r: { body: G; rotors: [number, number, number][]; R: number };
   if (kind === 'fpv' || kind === 'fiber') { const a: G[] = [col(bev(0.075, 0.006, 0.24, 0.001), CF), col(bev(0.07, 0.005, 0.2, 0.001), CF).translate(0, 0.045, 0), col(bev(0.05, 0.035, 0.12, 0.004), 0x23262b).translate(0, 0.022, 0.02), col(bev(0.055, 0.045, 0.15, 0.006), 0x1b3f8a).translate(0, 0.075, 0.02), col(bev(0.06, 0.006, 0.02, 0.001), 0xb03020).translate(0, 0.1, 0.02), col(mv(bev(0.032, 0.032, 0.03, 0.004), 0, 0.03, -0.125, 0.45), 0x101010), col(mv(cyl(0.009, 0.009, 0.02, 10), 0, 0.037, -0.145, 0.45), 0x2a3a55), col(mv(cyl(0.002, 0.002, 0.14, 5, 'y'), 0, 0.1, 0.13, 0.5), 0x111111)]; const ro: [number, number, number][] = []; for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { a.push(col(mv(bev(0.02, 0.007, 0.21, 0.001), x * 0.07, 0, z * 0.07, 0, x * z * 0.785), CF), col(cyl(0.015, 0.015, 0.02, 12, 'y'), 0x7a2020).translate(x * 0.14, 0.013, z * 0.14)); ro.push([x * 0.14, 0.028, z * 0.14]); }

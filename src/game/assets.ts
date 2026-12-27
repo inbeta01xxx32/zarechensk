@@ -4,7 +4,12 @@ import { loadBuffer } from './util';
 import trooperJson from '../assets/models/trooper.json';
 
 const g = <T,>(m: Record<string, unknown>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k.split('/').pop()!.replace(/\.\w+$/, ''), v])) as Record<string, T>;
-export const AUDIO = g<string>(import.meta.glob('../assets/audio/*.mp3', { eager: true, query: '?url', import: 'default' }));
+export const AUDIO = g<string>({
+  ...import.meta.glob('../assets/audio/*.mp3', { eager: true, query: '?url', import: 'default' }),
+  // Use the repository's supplied recordings directly, including the original WAV take.
+  ...import.meta.glob('../../gunsounds/*.mp3', { eager: true, query: '?url', import: 'default' }),
+  ...import.meta.glob('../../gunsounds/*.wav', { eager: true, query: '?url', import: 'default' }),
+});
 const TEX = g<string>({ ...import.meta.glob('../assets/tex/*.webp', { eager: true, query: '?url', import: 'default' }), ...import.meta.glob('../assets/tex/weapons_atlas_*.jpg', { eager: true, query: '?url', import: 'default' }) });
 const MODELS = g<string>(import.meta.glob('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' }));
 

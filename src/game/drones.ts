@@ -42,11 +42,16 @@ const A = V(), Bq = new THREE.Quaternion(), Cq = new THREE.Quaternion(), E = new
 
 /** Multirotor with rigid-body-style attitude, link budget, jamming and terminal guidance for AI pilots. */
 export class Drone implements Target {
-  kind = 'air' as const; pos: THREE.Vector3; vel = V(); q = new THREE.Quaternion(); alive = true; hp: number; root = new THREE.Group(); private rot: THREE.Mesh[] = []; batt: number; sig = 1; private lost = 0; loop: ReturnType<Game['audio']['loop']>; drops: number; yaw: number; pitch = 0; age = 0; piloted = false; external = false; thr = 0.35; acro = false; zoom = 1; thermal = false; private fall = false; spin = V(); target: Target | null = null; private wp: THREE.Vector3 | null = null; private phase: 'climb' | 'cruise' | 'dive' = 'climb'; private seed = rand(100); private line: THREE.Line | null = null; private ln = 0; marked = 0; private scan = 0; jam = 0; gone = false; dropCd = 0;
+  kind = 'air' as const; pos: THREE.Vector3; vel = V(); q = new THREE.Quaternion(); alive = true; hp: number; root = new THREE.Group(); private rot: THREE.Mesh[] = []; private propeller: THREE.Mesh | null = null; private propDisc: THREE.Mesh | null = null; private propDiscMat: THREE.MeshBasicMaterial | null = null; private propAngle = 0; batt: number; sig = 1; private lost = 0; loop: ReturnType<Game['audio']['loop']>; drops: number; yaw: number; pitch = 0; age = 0; piloted = false; external = false; thr = 0.35; acro = false; zoom = 1; thermal = false; private fall = false; spin = V(); target: Target | null = null; private wp: THREE.Vector3 | null = null; private phase: 'climb' | 'cruise' | 'dive' = 'climb'; private seed = rand(100); private line: THREE.Line | null = null; private ln = 0; marked = 0; private scan = 0; jam = 0; gone = false; dropCd = 0;
   payload: PayloadId = 'pg7'; payloadCount = 1; camBay: CameraId = 'analog'; voltage = 16.8; rssi = 99; lq = 100; flightTime = 0; distOp = 0; vs = 0;
   constructor(public g: Game, public type: DroneKind, p: THREE.Vector3, yaw: number, public f: 0 | 1, public ai = false) {
     const D = DRONE[type]; this.pos = p.clone(); this.yaw = yaw; this.hp = D.hp; this.batt = D.batt; this.drops = D.drops; const pl = PAYLOADS[this.payload]; this.payloadCount = pl.count;
     const m = droneModel(type), b = new THREE.Mesh(m.body, mats.drone); b.castShadow = true; this.root.add(b);
+    if (type === 'shahed' && m.propeller) {
+      const p = m.propeller, blade = new THREE.Mesh(p.geo, mats.drone); blade.position.set(...p.pos); blade.castShadow = true; this.root.add(blade); this.propeller = blade;
+      const discMat = new THREE.MeshBasicMaterial({ color: 0x202624, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(p.radius, 32), discMat); disc.position.set(...p.pos); disc.visible = false; this.root.add(disc); this.propDisc = disc; this.propDiscMat = discMat;
+    }
     if (type !== 'shahed') { DISC ??= new THREE.MeshBasicMaterial({ color: 0x14161a, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }); for (const r of m.rotors) { const d = new THREE.Mesh(new THREE.CircleGeometry(m.R, 20), DISC); d.rotation.x = -Math.PI / 2; d.position.set(...r); this.root.add(d); this.rot.push(d); } }
     this.q.setFromAxisAngle(UP, yaw); g.w.scene.add(this.root); this.loop = g.audio.loop(type === 'shahed' ? 'engine' : type === 'recon' ? 'drone_quad' : 'drone_fpv', p, type === 'shahed' ? 0.75 : type === 'bomber' ? 1.3 : type === 'recon' ? 0.55 : 1.0, type === 'shahed' ? 18 : type === 'bomber' ? 13 : 8); g.audio.play('drone_on', { pos: p, gain: 0.35 });
     if (type === 'shahed') { this.thr = 0.8; this.vel.set(0, 0, -D.max * 0.65).applyAxisAngle(UP, yaw); }
@@ -74,7 +79,17 @@ export class Drone implements Target {
         this.boom(p, true); return; }
         if (v > 9 || this.fall) { this.crash(); return; } if (h) { const n = V(h.nx, h.ny, h.nz); this.vel.addScaledVector(n, -1.35 * this.vel.dot(n)); this.pos.addScaledVector(n, 0.03); } else this.vel.multiplyScalar(-0.3); } }
     this.pos.addScaledVector(this.vel, dt); const fl = L.h(this.pos.x, this.pos.z) + 0.12; if (this.pos.y < Math.max(fl, WATER)) { if (this.type === 'shahed' && this.piloted && !this.fall) { this.pos.y = Math.max(fl, WATER) + 0.8; this.vel.y = Math.max(8, this.vel.y); } else if (this.fall || v > 9) { if ((this.type === 'fpv' || this.type === 'fiber') && v > 3.5) this.boom(this.pos, true); else this.crash(); return; } this.pos.y = Math.max(fl, WATER); this.vel.y = Math.max(0, this.vel.y); this.vel.x *= 0.9; this.vel.z *= 0.9; } if (this.pos.y > 420) this.vel.y = Math.min(0, this.vel.y);
-    this.root.position.copy(this.pos); this.root.quaternion.copy(this.q); this.root.visible = this.external || (!this.piloted || this.type === 'bomber' ? !this.piloted : false); const load = clamp(0.55 + v / D.max * 0.35 + this.acc * 0.02, 0.5, 1.3) * (1 + PAYLOADS[this.payload].mass * 0.06); this.loop.pos.copy(this.pos); this.loop.set(this.piloted ? 0.5 : 1, (this.type === 'bomber' ? 0.55 : this.type === 'recon' ? 0.95 : 0.85) * (0.75 + load * 0.5)); if (this.line && this.age > this.ln * 0.12 && this.ln < 600) { const a = this.line.geometry.attributes.position as THREE.BufferAttribute; a.setXYZ(this.ln, this.pos.x, this.pos.y - 0.1, this.pos.z); a.needsUpdate = true; this.ln++; this.line.geometry.setDrawRange(0, this.ln); }
+    this.root.position.copy(this.pos); this.root.quaternion.copy(this.q);
+    if (this.propeller) {
+      const power = this.fall ? 0.18 : 0.35 + this.thr * 0.65;
+      this.propAngle = (this.propAngle + dt * (18 + 110 * power)) % (Math.PI * 2);
+      this.propeller.rotation.z = this.propAngle;
+      if (this.propDisc && this.propDiscMat) {
+        this.propDisc.visible = !this.fall && this.thr > 0.42;
+        this.propDiscMat.opacity = this.fall ? 0 : clamp((this.thr - 0.35) * 0.18, 0.025, 0.14);
+      }
+    }
+    this.root.visible = this.external || (!this.piloted || this.type === 'bomber' ? !this.piloted : false); const load = clamp(0.55 + v / D.max * 0.35 + this.acc * 0.02, 0.5, 1.3) * (1 + PAYLOADS[this.payload].mass * 0.06); this.loop.pos.copy(this.pos); this.loop.set(this.piloted ? 0.5 : 1, (this.type === 'bomber' ? 0.55 : this.type === 'recon' ? 0.95 : 0.85) * (0.75 + load * 0.5)); if (this.line && this.age > this.ln * 0.12 && this.ln < 600) { const a = this.line.geometry.attributes.position as THREE.BufferAttribute; a.setXYZ(this.ln, this.pos.x, this.pos.y - 0.1, this.pos.z); a.needsUpdate = true; this.ln++; this.line.geometry.setDrawRange(0, this.ln); }
   }
   private acc = 0;
   /** Stabilised mode: velocity follows the camera direction with real inertia and bank. */
@@ -121,7 +136,7 @@ export class Drone implements Target {
     this.remove(); this.g.explode(q, pl.blast || 2.3, this.f, who);
   }
   crash() { if (this.gone) return; this.g.audio.play('ric1', { pos: this.pos, gain: 0.6, rate: 0.6 }); this.g.w.fx.impact('metal', this.pos, UP, 1); this.remove(); }
-  remove() { if (this.gone) return; this.gone = true; this.alive = false; this.loop.stop(); this.g.w.scene.remove(this.root); if (this.line) { const l = this.line; setTimeout(() => this.g.w.scene.remove(l), 9000); } this.g.droneGone(this); }
+  remove() { if (this.gone) return; this.gone = true; this.alive = false; this.loop.stop(); this.g.w.scene.remove(this.root); if (this.propDisc) { this.propDisc.geometry.dispose(); this.propDiscMat?.dispose(); } if (this.line) { const l = this.line; setTimeout(() => this.g.w.scene.remove(l), 9000); } this.g.droneGone(this); }
   static impactPoint(g: Game, d: Drone): THREE.Vector3 { const p = d.pos.clone(), v = d.vel.clone(); for (let i = 0; i < 160; i++) { v.y -= 9.81 * 0.05; v.multiplyScalar(1 - 0.003); p.addScaledVector(v, 0.05); if (p.y < g.w.phys.floor(p.x, p.z, p.y + 0.5, 0.5, 0)) break; } return p; }
 }
 const U = (g: Game) => (g.w.sky.weather === 'clear' ? 0 : 2.4); void M; void Vehicle;
