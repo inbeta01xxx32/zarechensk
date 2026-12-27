@@ -3,6 +3,7 @@ import type { Audio } from './audio';
 export const CLIP_MIN_SECONDS = 2;
 export const CLIP_MAX_SECONDS = 60;
 export const DEFAULT_CLIP_SECONDS = 10;
+export const CLIP_FRAME_RATE = 20;
 
 export const clampClipSeconds = (value: number) => Number.isFinite(value)
   ? Math.max(CLIP_MIN_SECONDS, Math.min(CLIP_MAX_SECONDS, Math.round(value)))
@@ -44,8 +45,9 @@ export function downloadBlob(blob: Blob, filename: string) {
 function mimeType(withAudio: boolean) {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
   const candidates = withAudio
-    ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4;codecs=avc1,mp4a', 'video/mp4']
-    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+    // VP8 is cheaper to encode and suits the deliberately low-quality GoPro look.
+    ? ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4;codecs=avc1,mp4a', 'video/mp4']
+    : ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm', 'video/mp4'];
   return candidates.find(t => { try { return MediaRecorder.isTypeSupported(t); } catch { return false; } }) ?? '';
 }
 
@@ -58,6 +60,8 @@ export class ClipRecorder {
   private duration = DEFAULT_CLIP_SECONDS;
   onError?: (message: string) => void;
   onSaved?: (filename: string) => void;
+  /** Restores the renderer after both successful and cancelled recordings. */
+  onEnd?: () => void;
 
   constructor(private canvas: HTMLCanvasElement, private audio?: Audio) {}
 
@@ -66,7 +70,9 @@ export class ClipRecorder {
   get status(): ClipStatus {
     const s = this.session;
     if (!s) return { active: false, saving: false, remaining: 0, duration: this.duration, supported: this.supported };
-    const active = !s.saving && !s.cancelled && s.recorder.state === 'recording';
+    // A start event is queued by the browser; treat that short pending window as active too so a
+    // second F4 cannot accidentally start (or roll back) a second recording.
+    const active = !s.saving && !s.cancelled && !s.finalized && (s.recorder.state === 'recording' || !s.startedEvent);
     return {
       active,
       saving: s.saving && !s.cancelled,
@@ -91,10 +97,10 @@ export class ClipRecorder {
       manual = typeof track?.requestFrame === 'function';
       if (!manual) {
         for (const track of stream.getTracks()) track.stop();
-        stream = this.canvas.captureStream(30);
+        stream = this.canvas.captureStream(CLIP_FRAME_RATE);
       }
     } catch {
-      try { stream = this.canvas.captureStream(30); manual = false; }
+      try { stream = this.canvas.captureStream(CLIP_FRAME_RATE); manual = false; }
       catch { this.onError?.('Could not capture the game canvas'); return false; }
     }
     const audio = this.audio?.captureAudio() ?? null;
@@ -108,9 +114,9 @@ export class ClipRecorder {
       return false;
     }
     const type = mimeType(stream.getAudioTracks().length > 0);
-    const pixels = Math.max(1, this.canvas.width * this.canvas.height);
-    // A bounded bitrate prevents a high-DPI canvas from causing an encoder stall.
-    const videoBitsPerSecond = Math.round(Math.max(1200000, Math.min(4000000, pixels * 30 * 0.08)));
+    // The recording renderer is capped at 640×360. A fixed, modest bitrate keeps the encoder
+    // from competing with the game for CPU/GPU time on high-DPI displays.
+    const videoBitsPerSecond = 1200000;
     let recorder: MediaRecorder;
     try { recorder = type ? new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond }) : new MediaRecorder(stream, { videoBitsPerSecond }); }
     catch {
@@ -153,12 +159,12 @@ export class ClipRecorder {
     return true;
   }
 
-  /** Hand the latest rendered canvas frame to the encoder, at most 30 times per second. */
+  /** Hand the latest rendered canvas frame to the encoder, at most 20 times per second. */
   captureFrame(): void {
     const s = this.session;
     if (!s || s.saving || s.cancelled || s.finalized || s.recorder.state !== 'recording') return;
     const now = performance.now();
-    if (now - s.lastFrame < 1000 / 30) return;
+    if (now - s.lastFrame < 1000 / CLIP_FRAME_RATE) return;
     s.lastFrame = now;
     if (!s.manual) return;
     const track = s.stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
@@ -171,13 +177,13 @@ export class ClipRecorder {
     const s = this.session;
     if (!s || s.saving || s.cancelled || s.finalized) return false;
     s.saving = true; clearTimeout(s.timer);
+    // If start is still queued, onstart will issue the stop after the encoder is ready.
+    if (!s.startedEvent) return true;
     if (s.recorder.state === 'inactive') {
       // The stop event may already be queued. Finalize on the next task if it did not arrive.
       window.setTimeout(() => this.finalize(s), 0);
       return true;
     }
-    // If start is still queued, onstart will issue the stop after the encoder is ready.
-    if (!s.startedEvent) return true;
     try { s.recorder.stop(); return true; }
     catch { this.onError?.('Could not finish the clip'); this.cancel(); return false; }
   }
@@ -213,6 +219,8 @@ export class ClipRecorder {
     s.cleaned = true; clearTimeout(s.timer);
     for (const track of s.stream.getTracks()) { try { track.stop(); } catch { /* already stopped */ } }
     this.audio?.stopAudioCapture();
-    if (this.session === s) this.session = null;
+    const current = this.session === s;
+    if (current) this.session = null;
+    if (current) this.onEnd?.();
   }
 }

@@ -31,6 +31,7 @@ const Q: Record<Quality, Preset> = {
 export class World {
   gl: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(64, 1.6, 0.06, 5200); land = new Land(); phys = new Phys(this.land); terrain!: Terrain; sky!: Sky; flora!: Flora; fx = new Effects(this.land); build!: Builder; post: Post; q = Q.medium; quality: Quality = 'medium'; resScale = 0.8; far = 1200; vmFov = 52; exposure = 1; private fr = 0;
   private menuOn = false; private savedPost: { ao: boolean; bloom: boolean; samples: number } | null = null; private ft = 16.7; private inited = false;
+  private recording = false;
   constructor(canvas: HTMLCanvasElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFSoftShadowMap; this.gl.shadowMap.autoUpdate = false; this.gl.info.autoReset = false; this.gl.toneMapping = THREE.NoToneMapping; this.post = new Post(this.gl);
     addEventListener('resize', () => { if (this.inited) this.resize(); });
@@ -87,7 +88,28 @@ export class World {
   }
   /** Nothing is drawn past the distance at which fog has fully absorbed it. */
   private reach() { const d = 2.4 / (this.scene.fog as THREE.FogExp2).density; this.far = Math.min(this.q.far, d); this.flora.treeFar = Math.min(this.q.trees, d); this.flora.dirty = true; }
-  setQuality(q: Quality, force = false) { if (q === this.quality && this.inited && !force) return; this.quality = q; const s = this.q = Q[q]; if (!this.sky) return; this.sky.setShadow(s.shadow, s.sr, s.soft); this.flora.setGrass(s.grass, s.gr); this.flora.shadowR = s.sr; U.uNear.value = s.near; this.post.samples = s.msaa; this.post.compact = !s.hdr; this.post.useAO = s.ao; this.post.useBloom = s.bloom; this.post.bloomN = s.bn; this.post.u.fxaa.value = s.msaa ? 0 : 1; this.fx.quality = s.parts; this.fx.setWeatherCount(s.wx); this.terrain.detail = s.det; this.terrain.setAniso(s.an); this.reach(); this.resize(); }
+  setQuality(q: Quality, force = false) {
+    if (q === this.quality && this.inited && !force) return;
+    this.quality = q;
+    // While recording, keep the player's selected tier as a preference. The active preset remains
+    // the lightweight clip preset and is restored from this value when the clip ends.
+    if (!this.recording) this.applyQuality(q);
+  }
+  private applyQuality(q: Quality) {
+    const s = this.q = Q[q]; if (!this.sky) return;
+    this.sky.setShadow(s.shadow, s.sr, s.soft); this.flora.setGrass(s.grass, s.gr); this.flora.shadowR = s.sr; U.uNear.value = s.near; this.post.samples = s.msaa; this.post.compact = !s.hdr; this.post.useAO = s.ao; this.post.useBloom = s.bloom; this.post.bloomN = s.bn; this.post.u.fxaa.value = s.msaa ? 0 : 1; this.fx.quality = s.parts; this.fx.setWeatherCount(s.wx); this.terrain.detail = s.det; this.terrain.setAniso(s.an); this.reach(); this.resize();
+  }
+  /** Temporarily use the cheap GoPro recording path without changing the saved player settings. */
+  setRecording(on: boolean) {
+    if (on === this.recording) return;
+    this.recording = on;
+    this.post.u.gopro.value = on ? 1 : 0;
+    if (!this.sky) return;
+    this.applyQuality(on ? 'low' : this.quality);
+    // FXAA is redundant with the deliberately blocky clip image and costs another set of taps.
+    if (on) this.post.u.fxaa.value = 0;
+  }
+  get clipRecording() { return this.recording; }
   /**
    * Cheap mode for the attract loop behind the main menu.
    *
@@ -115,7 +137,19 @@ export class World {
   setRes(v: number) { v = Math.max(0.4, Math.min(2, v)); if (Math.abs(v - this.resScale) < 0.001) return; this.resScale = v; this.resize(); }
   /** User brightness multiplier, layered on top of the per-sky photographic exposure. */
   setExposure(v: number) { this.exposure = Math.max(0.3, Math.min(2.2, v)); if (this.sky) this.post.u.ex.value = SKIES[this.sky.id].exp * this.exposure; }
-  resize() { const c = this.gl.domElement, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight, d = Math.min(devicePixelRatio || 1, 2), pr = d * this.resScale; this.gl.setPixelRatio(1); const W = Math.max(320, Math.round(w * pr)), H = Math.max(180, Math.round(h * pr)); if (this.post.rt && this.post.w === W && this.post.h === H && this.post.rt.samples === this.post.samples) return; this.gl.setSize(W, H, false); this.post.resize(W, H); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
+  resize() {
+    const c = this.gl.domElement, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight, d = Math.min(devicePixelRatio || 1, 2), pr = d * this.resScale;
+    this.gl.setPixelRatio(1);
+    let W = Math.max(320, Math.round(w * pr)), H = Math.max(180, Math.round(h * pr));
+    // Capture a bounded 640×360 image even on a high-DPI display. The player's resScale remains
+    // untouched and is used again as soon as recording ends.
+    if (this.recording) {
+      const cap = Math.min(1, 640 / W, 360 / H);
+      W = Math.max(2, Math.round(W * cap)); H = Math.max(2, Math.round(H * cap));
+    }
+    if (this.post.rt && this.post.w === W && this.post.h === H && this.post.rt.samples === this.post.samples) return;
+    this.gl.setSize(W, H, false); this.post.resize(W, H); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+  }
   /** Frame time is a readout only; it never changes the selected quality or render resolution. */
   govern(ms: number) { if (!Number.isFinite(ms) || ms <= 0) return; this.ft += (Math.min(ms, 1000) - this.ft) * 0.07; }
   fps() { return 1000 / Math.max(1, this.ft); }

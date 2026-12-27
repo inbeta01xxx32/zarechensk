@@ -20,12 +20,14 @@ export class Post {
       gl_FragColor = vec4( vec3( clamp( 1. - o * .26, 0., 1. ) ), 1. ); }`, { tD: { value: null }, px: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2() }, pr: { value: new THREE.Vector2() } });
     this.mDn = M('uniform sampler2D t; uniform vec2 px; uniform float th; varying vec2 v; vec3 s( vec2 o ) { vec3 c = min( texture2D( t, v + o * px ).rgb, vec3( 24. ) ); if ( th > 0. ) { float l = max( c.r, max( c.g, c.b ) ); c *= smoothstep( th, th * 2.2, l ); } return c; } void main(){ gl_FragColor = vec4( s( vec2( 0. ) ) * .5 + ( s( vec2( 1., 1. ) ) + s( vec2( -1., 1. ) ) + s( vec2( 1., -1. ) ) + s( vec2( -1., -1. ) ) ) * .125, 1. ); }', { t: { value: null }, px: { value: new THREE.Vector2() }, th: { value: 0 } });
     this.mUp = M('uniform sampler2D t, hi; uniform vec2 px; varying vec2 v; void main(){ vec3 c = vec3( 0. ); for ( int i = -1; i < 2; i++ ) for ( int j = -1; j < 2; j++ ) c += texture2D( t, v + vec2( float( i ), float( j ) ) * px ).rgb * ( i == 0 ? 2. : 1. ) * ( j == 0 ? 2. : 1. ) / 16.; gl_FragColor = vec4( c + texture2D( hi, v ).rgb, 1. ); }', { t: { value: null }, hi: { value: null }, px: { value: new THREE.Vector2() } });
-    this.u = { t: { value: null }, tA: { value: null }, tB: { value: null }, px: { value: new THREE.Vector2() }, ex: { value: 1 }, time: { value: 0 }, mode: { value: 0 }, sig: { value: 1 }, hurt: { value: 0 }, supp: { value: 0 }, white: { value: 0 }, sat: { value: 1.0 }, bl: { value: 0.09 }, aoK: { value: 1 }, scope: { value: 0 }, asp: { value: 1.6 }, fxaa: { value: 0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, dead: { value: 0 } };
-    this.mC = M(`uniform sampler2D t, tA, tB; uniform vec2 px; uniform float fxaa, ex, time, mode, sig, hurt, supp, white, sat, bl, aoK, scope, asp, dead; uniform vec3 tint; varying vec2 v;
+    this.u = { t: { value: null }, tA: { value: null }, tB: { value: null }, px: { value: new THREE.Vector2() }, ex: { value: 1 }, time: { value: 0 }, mode: { value: 0 }, sig: { value: 1 }, hurt: { value: 0 }, supp: { value: 0 }, white: { value: 0 }, sat: { value: 1.0 }, bl: { value: 0.09 }, aoK: { value: 1 }, scope: { value: 0 }, asp: { value: 1.6 }, fxaa: { value: 0 }, gopro: { value: 0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, dead: { value: 0 } };
+    this.mC = M(`uniform sampler2D t, tA, tB; uniform vec2 px; uniform float fxaa, ex, time, mode, sig, hurt, supp, white, sat, bl, aoK, scope, asp, dead, gopro; uniform vec3 tint; varying vec2 v;
       float h( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * .1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
       vec3 aces( vec3 x ) { x *= .62; return clamp( ( x * ( 2.51 * x + .03 ) ) / ( x * ( 2.43 * x + .59 ) + .14 ), 0., 1. ); }
       void main(){ vec2 u = v; vec2 c = v - .5; float n = 1. - sig;
       if ( mode > 1.5 && mode < 2.5 ) { float ln = floor( v.y * 288. ); float tear = step( 1. - n * .55, h( vec2( floor( ln / 7. ), floor( time * 13. ) ) ) ); u.x += ( h( vec2( ln, floor( time * 30. ) ) ) - .5 ) * ( .0016 + n * n * .05 ) + tear * ( h( vec2( floor( time * 21. ), 3. ) ) - .5 ) * n * .3; u.y = fract( u.y + step( .8, n ) * time * .3 ); c = u - .5; u = .5 + c * ( .93 + .17 * dot( c, c ) ); }
+      // Quantize the scene lookup, not the HUD or the simulation, for a cheap body-camera look.
+      if ( gopro > .5 ) { u = ( floor( u * vec2( 160., 90. ) ) + .5 ) / vec2( 160., 90. ); c = u - .5; }
       vec3 col; float ca = ( mode > 1.5 && mode < 2.5 ? .0022 : .0004 + supp * .003 ) ; vec2 cc = ( u - .5 ) * ca * 2.; col.r = texture2D( t, u + cc ).r; col.g = texture2D( t, u ).g; col.b = texture2D( t, u - cc ).b;
       vec3 bn = texture2D( t, u + vec2( px.x, 0. ) ).rgb + texture2D( t, u - vec2( px.x, 0. ) ).rgb + texture2D( t, u + vec2( 0., px.y ) ).rgb + texture2D( t, u - vec2( 0., px.y ) ).rgb; if ( fxaa > .5 ) { // compact luma-directed edge blur for presets without multisampling
         vec3 lw = vec3( .3, .6, .1 ); float lM = sqrt( dot( col, lw ) ), a = sqrt( dot( texture2D( t, u + vec2( -px.x, -px.y ) ).rgb, lw ) ), b = sqrt( dot( texture2D( t, u + vec2( px.x, -px.y ) ).rgb, lw ) ), c2 = sqrt( dot( texture2D( t, u + vec2( -px.x, px.y ) ).rgb, lw ) ), d = sqrt( dot( texture2D( t, u + vec2( px.x, px.y ) ).rgb, lw ) );
@@ -41,6 +43,18 @@ export class Post {
       else { col = aces( ( col + bloom * .05 ) * ex * 1.05 ); col = mix( vec3( dot( col, vec3( .333 ) ) ), col, .92 ); float ns = smoothstep( .5, 1., n ); vec2 bk = floor( v * vec2( 48., 27. ) ); col = mix( col, vec3( h( bk + floor( time * 8. ) ) * .4 ), ns * step( h( bk + floor( time * 5. ) ), n ) ); }
       col = mix( col, vec3( 1. ), white ); if ( mode < 3.5 ) col = pow( max( col, 0. ), vec3( 1. / 2.2 ) ); else col = pow( max( col, 0. ), vec3( 1. / 2.2 ) );
       if ( mode < 1.5 ) col += ( h( v * 1000. + fract( time ) * 7. ) - .5 ) * .022; if ( scope > .5 ) { float d = length( c * vec2( asp, 1. ) ); col *= smoothstep( .485, .475, d ); }
+      if ( gopro > .5 ) {
+        float gl = dot( col, vec3( .2126, .7152, .0722 ) );
+        col = mix( vec3( gl ), col, .58 );
+        col = ( col - .5 ) * 1.12 + .5;
+        col *= vec3( .88, 1.04, 1.12 );
+        col += vec3( .018, .012, .006 );
+        float gn = h( floor( gl_FragCoord.xy / 3. ) + floor( time * 12. ) ) - .5;
+        col += gn * .045;
+        float gv = dot( c, c );
+        col *= 1. - gv * .38;
+        col = clamp( col, 0., 1. );
+      }
       gl_FragColor = vec4( col, 1. ); }`, this.u);
     this.q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mC); this.q.frustumCulled = false; this.sc.add(this.q);
   }
