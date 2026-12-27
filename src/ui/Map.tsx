@@ -14,7 +14,7 @@ export function MapOrders({ game }: { game: Game }) {
 export function StrikePanel({ game, onDeploy }: { game: Game; onDeploy?: () => void }) {
   const [, tick] = useState(0); useEffect(() => { const id = setInterval(() => tick(t => t + 1), 200); return () => clearInterval(id); }, []);
   const mode = game.strikeMode, armed = game.nukeArm, pending = game.nukeT > 0, pt = game.nukePoint;
-  const flying = game.strikes.length, eta = Math.min(99, ...game.strikes.map(m => m.eta));
+  const flying = game.strikes.length + game.bombers.length, eta = Math.min(99, ...game.strikes.map(m => m.eta)), manual = !!game.missilePilot;
   const go = (f: () => void) => { f(); tick(t => t + 1); };
   const fire = () => { go(() => game.launchStrike()); onDeploy?.(); };
   const st = STRIKE[mode];
@@ -24,12 +24,12 @@ export function StrikePanel({ game, onDeploy }: { game: Game; onDeploy?: () => v
     <p className="nuke-info">{st.info}</p>
     <div className="nuke-aim"><span>AIM POINT</span><b>{pt ? `${game.gridRef(pt)} · ${st.r} M` : 'NOT SET'}</b></div>
     {pending && <div className="nuke-count"><b>{Math.max(0, game.nukeT).toFixed(1)}</b><span>SECONDS TO DETONATION</span></div>}
-    {!pending && flying > 0 && <div className="nuke-count"><b>{flying}</b><span>INBOUND · IMPACT IN {eta.toFixed(0)} S</span></div>}
+    {!pending && flying > 0 && <div className="nuke-count"><b>{flying}</b><span>{manual ? 'MANUAL MISSILE LINK ACTIVE' : game.bombers.length ? `BOMBER RUN · ${game.bombers.length} AIRCRAFT INBOUND` : `INBOUND · IMPACT IN ${eta.toFixed(0)} S`}</span></div>}
     {!pending && flying === 0 && <div className="nuke-row">
       {mode === 'nuke'
         ? <><button className="btn" disabled={!pt || !armed} onClick={() => { go(() => game.startNuke(15)); onDeploy?.(); }}>15 S</button>
           <button className="btn primary" disabled={!pt || !armed} onClick={() => { go(() => game.nukeNow()); onDeploy?.(); }}>IMMEDIATE</button></>
-        : <button className="btn primary" disabled={!pt || !armed} onClick={fire}>{mode === 'bomber' ? 'LAUNCH BOMBER RUN' : mode === 'missile' ? 'FIRE MISSILE' : 'RELEASE SALVO'}</button>}
+        : <button className="btn primary" disabled={!pt || !armed} onClick={fire}>{mode === 'bomber' ? 'LAUNCH BOMBER RUN' : mode === 'missile' ? 'LAUNCH & PILOT' : 'RELEASE SALVO'}</button>}
       <button className="btn" disabled={!armed && !pending} onClick={() => go(() => game.abortNuke())}>SAFE</button>
     </div>}
     {(armed || pending) && !pt && <div className="nuke-abort" style={{ border: 0, color: '#6f7568' }}>CLICK THE MAP TO PLACE THE AIM POINT</div>}

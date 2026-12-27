@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { trooper } from './assets';
 import { fx } from './fx';
 import { camo, GUNS, GUNS_LO, GUN_MATS_LO, mats } from './models';
+import { reloadHand, WEAPON_FIT } from './weaponFit';
 import type { Phys } from './phys';
 import { clamp, damp, dataToBuffer, lerp, rand, smooth, V } from './util';
 
@@ -66,15 +67,19 @@ export class Rig {
     if (c > 0.01 && p < 0.99) { this.ik(LL, fl, v5b.set(-0.18, 0.1, -1)); this.ik(RL, fr, v5b.set(0.25, 0, -1)); this.P[B.LeftToeBase].copy(T0[B.LeftToeBase]).applyQuaternion(this.Q[B.LeftFoot]).add(this.P[B.LeftFoot]); this.P[B.RightToeBase].copy(T0[B.RightToeBase]).applyQuaternion(this.Q[B.RightFoot]).add(this.P[B.RightFoot]); }
     if (p > 0.01) this.prone(p, s);
     // weapon placement, then hands to it
-    const G = GUNS[o.gun] ?? GUNS.ak; const e = V0.set(0, 0, 0); const sh = this.P[B.RightArm], a = o.aim; const pi = o.pitch * (p > 0.5 ? 0.6 : 1);
+    const G = GUNS[o.gun] ?? GUNS.ak, fit = WEAPON_FIT[o.gun as keyof typeof WEAPON_FIT] ?? WEAPON_FIT.ak; const e = V0.set(0, 0, 0); const sh = this.P[B.RightArm], a = o.aim; const pi = o.pitch * (p > 0.5 ? 0.6 : 1);
     if (o.tablet) { this.gun.visible = false; const h = f3.copy(this.P[B.Spine2]).add(v1.set(0, -0.12, -0.32)); this.ik(LU, f4.copy(h).add(v2.set(-0.12, 0, 0)), v5b.set(-0.5, -1, 0.3)); this.ik(RU, f4.copy(h).add(v2.set(0.12, 0, 0)), v5b.set(0.5, -1, 0.3)); }
     else {
-      this.gun.visible = !o.noGun; const lowP = lerp(-0.62, -0.95, run * mv) * (1 - p), lowY = lerp(0.42, 0.75, run * mv) * (1 - p); const rl = Math.sin(clamp(o.reload, 0, 1) * Math.PI); e.set(lerp(lowP, pi, a) + rl * 0.35 + Math.sin(this.idle * 0.9) * 0.012 * (1 - run), lerp(lowY, 0, a) + rl * 0.25 + Math.sin(this.idle * 1.3 + 1) * 0.008, rl * -0.35); gq.setFromEuler(E0.set(e.x, e.y, e.z, 'YXZ'));
+      this.gun.visible = !o.noGun; const lowP = lerp(-0.62, -0.95, run * mv) * (1 - p), lowY = lerp(0.42, 0.75, run * mv) * (1 - p); const rk = clamp(o.reload, 0, 1), rl = Math.sin(rk * Math.PI), rr = fit.reload;
+      e.set(lerp(lowP, pi, a) + rl * rr.tilt + Math.sin(this.idle * 0.9) * 0.012 * (1 - run), lerp(lowY, 0, a) + rl * rr.yaw + Math.sin(this.idle * 1.3 + 1) * 0.008, rl * rr.roll); gq.setFromEuler(E0.set(e.x, e.y, e.z, 'YXZ'));
       const butt = f3.copy(sh).add(v1.set(lerp(-0.02, -0.045, a), lerp(-0.13, 0.055, a) - (p > 0.5 ? 0.02 : 0), -0.04)); if (o.gun === 'rpg') butt.set(sh.x + 0.02, sh.y + 0.13, sh.z + 0.35); if (a < 0.99 && p < 0.5) butt.add(v2.set(-0.02, -0.06, -0.05).multiplyScalar(1 - a));
-      this.gunPos.copy(v1.set(0, 0, -G.butt)).applyQuaternion(gq).add(butt); this.gunQ.copy(gq); const h1 = f4.copy(G.grip).applyQuaternion(gq).add(this.gunPos), h2 = f5.copy(G.fore).applyQuaternion(gq).add(this.gunPos); if (o.reload > 0) h2.lerp(v1.copy(this.P[B.Spine1]).add(v2.set(-0.12, 0.05, -0.2)), rl);
-      const wr = v2.set(0, -0.015, 0.075).applyQuaternion(gq); h1.add(wr); h2.add(v2.set(-0.035, -0.05, 0.055).applyQuaternion(gq)); this.ik(RU, h1, v5b.set(0.75, -0.75, 0.15)); this.ik(LU, h2, v5b.set(-0.35, -1, 0.1));
-      // knuckles wrap along the bore
-      this.aimHand(B.RightHand, f6.set(-0.18, -0.12, -1).applyQuaternion(gq)); this.aimHand(B.LeftHand, f6.set(0.28, 0.12, -1).applyQuaternion(gq)); this.muzzle.copy(G.muzzle).applyQuaternion(gq).add(this.gunPos);
+      this.gunPos.copy(v1.set(0, 0, -G.butt)).applyQuaternion(gq).add(butt); this.gunQ.copy(gq);
+      const toWorld = (v: THREE.Vector3) => v.applyQuaternion(gq).add(this.gunPos), ro = fit.right.offset, lo = fit.left.offset;
+      const h1 = toWorld(f4.copy(G.grip).add(v1.set(ro[0], ro[1], ro[2]))), baseLeft = V(G.fore.x + lo[0], G.fore.y + lo[1], G.fore.z + lo[2]);
+      const h2 = toWorld(f5.copy(rk > 0 ? reloadHand(fit, rk, baseLeft) : baseLeft));
+      this.ik(RU, h1, v5b.set(...fit.right.pole)); this.ik(LU, h2, v5b.set(...fit.left.pole));
+      // Knuckles follow the same weapon-specific grip directions as the first-person view.
+      this.aimHand(B.RightHand, f6.set(...fit.right.finger).applyQuaternion(gq)); this.aimHand(B.LeftHand, f6.set(...fit.left.finger).applyQuaternion(gq)); this.muzzle.copy(G.muzzle).applyQuaternion(gq).add(this.gunPos);
     }
     this.write();
   }

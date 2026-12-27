@@ -166,13 +166,37 @@ export function vehicleModel(kind: 'tank' | 'bmp' | 'uaz' | 'truck' | 'humvee'):
 export function wheelGeo(r: number, w: number): G { return (cache[`w${r}_${w}`] ??= (() => { const a = [col(cyl(r, r, w, 22, 'x'), RB), col(cyl(r * 0.56, r * 0.56, w + 0.03, 14, 'x'), 0x6d7350), col(cyl(r * 0.2, r * 0.2, w + 0.08, 8, 'x'), DK)]; for (let i = 0; i < 16; i++) { const t = i / 16 * 6.283; a.push(col(mv(bev(w * 1.02, 0.03, 0.07, 0.004), 0, Math.cos(t) * r, Math.sin(t) * r, t), 0x0b0b0b)); } return boxUV(merge(a), 0.5); })()); }
 
 // ───────────────────────────── drones (−Z forward)
-export type DroneKind = 'fpv' | 'fiber' | 'recon' | 'bomber';
+export type DroneKind = 'fpv' | 'fiber' | 'recon' | 'bomber' | 'shahed';
 export function droneModel(kind: DroneKind): { body: G; rotors: [number, number, number][]; R: number } {
-  const c = cache as unknown as Record<string, { body: G; rotors: [number, number, number][]; R: number }>; if (c['d' + kind]) return c['d' + kind]; const CF = 0x141517; let r: { body: G; rotors: [number, number, number][]; R: number };
+  const c = cache as unknown as Record<string, { body: G; rotors: [number, number, number][]; R: number }>;
+  if (kind === 'shahed') {
+    // An original, deliberately approximate Shahed-136-class airframe: a long fuselage, cropped
+    // delta wing, wingtip rudders and a rear pusher propeller. This is not represented as a real
+    // military CAD model; it is a readable gameplay silhouette built from local geometry.
+    if (c.dshahed) return c.dshahed;
+    const skin = 0x4b514b, dark = 0x202624, metal = 0x111515, parts: G[] = [];
+    parts.push(col(cyl(0.20, 0.12, 3.0, 12, 'z'), skin).translate(0, 0.18, 0));
+    parts.push(col(cyl(0.12, 0.015, 0.65, 12, 'z'), skin).translate(0, 0.18, -1.75));
+    const plan = new THREE.Shape();
+    plan.moveTo(0, -1.35); plan.lineTo(1.45, 0.55); plan.lineTo(1.28, 1.02);
+    plan.lineTo(0.28, 0.76); plan.lineTo(0, 1.02); plan.lineTo(-0.28, 0.76);
+    plan.lineTo(-1.28, 1.02); plan.lineTo(-1.45, 0.55); plan.closePath();
+    const wing = new THREE.ExtrudeGeometry(plan, { depth: 0.075, bevelEnabled: false });
+    wing.rotateX(Math.PI / 2); wing.translate(0, 0.12, 0); parts.push(col(wing, skin));
+    parts.push(col(cyl(0.17, 0.21, 0.62, 12, 'z'), dark).translate(0, 0.18, 1.35));
+    parts.push(col(cyl(0.12, 0.12, 0.08, 12, 'z'), metal).translate(0, 0.18, 1.69));
+    const blade = bev(0.075, 1.05, 0.035, 0.008); parts.push(col(mv(blade, 0, 0.18, 1.75, 0, 0, 0.35), metal));
+    const blade2 = bev(0.075, 1.05, 0.035, 0.008); parts.push(col(mv(blade2, 0, 0.18, 1.75, 0, 0, 0.35 + Math.PI / 2), metal));
+    for (const s of [-1, 1]) parts.push(col(mv(bev(0.055, 0.42, 0.62, 0.008), s * 1.34, 0.34, 0.66, -0.12, 0, s * 0.12), dark));
+    parts.push(col(bev(0.22, 0.12, 0.42, 0.015), dark).translate(0, 0.38, -0.35));
+    return (c.dshahed = { body: merge(parts), rotors: [], R: 1.5 });
+  }
+  if (c['d' + kind]) return c['d' + kind]; const CF = 0x141517; let r: { body: G; rotors: [number, number, number][]; R: number };
   if (kind === 'fpv' || kind === 'fiber') { const a: G[] = [col(bev(0.075, 0.006, 0.24, 0.001), CF), col(bev(0.07, 0.005, 0.2, 0.001), CF).translate(0, 0.045, 0), col(bev(0.05, 0.035, 0.12, 0.004), 0x23262b).translate(0, 0.022, 0.02), col(bev(0.055, 0.045, 0.15, 0.006), 0x1b3f8a).translate(0, 0.075, 0.02), col(bev(0.06, 0.006, 0.02, 0.001), 0xb03020).translate(0, 0.1, 0.02), col(mv(bev(0.032, 0.032, 0.03, 0.004), 0, 0.03, -0.125, 0.45), 0x101010), col(mv(cyl(0.009, 0.009, 0.02, 10), 0, 0.037, -0.145, 0.45), 0x2a3a55), col(mv(cyl(0.002, 0.002, 0.14, 5, 'y'), 0, 0.1, 0.13, 0.5), 0x111111)]; const ro: [number, number, number][] = []; for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { a.push(col(mv(bev(0.02, 0.007, 0.21, 0.001), x * 0.07, 0, z * 0.07, 0, x * z * 0.785), CF), col(cyl(0.015, 0.015, 0.02, 12, 'y'), 0x7a2020).translate(x * 0.14, 0.013, z * 0.14)); ro.push([x * 0.14, 0.028, z * 0.14]); }
     a.push(rocketMini().translate(0, -0.05, -0.05), col(bev(0.01, 0.06, 0.02, 0.001), 0xd8d8d0).translate(0.03, -0.03, 0.02), col(bev(0.01, 0.06, 0.02, 0.001), 0xd8d8d0).translate(-0.03, -0.03, -0.06)); if (kind === 'fiber') a.push(col(cyl(0.065, 0.065, 0.17, 18, 'y'), 0xd9d6c8).translate(0, -0.06, 0.16), col(cyl(0.07, 0.07, 0.012, 18, 'y'), 0x333333).translate(0, 0.03, 0.16)); r = { body: merge(a), rotors: ro, R: 0.09 }; }
   else if (kind === 'recon') { const g = 0x55585c; const a: G[] = [col(bev(0.09, 0.075, 0.23, 0.02), g), col(bev(0.08, 0.02, 0.15, 0.008), 0x3c3f43).translate(0, 0.045, 0.02), col(mv(new THREE.SphereGeometry(0.03, 12, 9), 0, -0.03, -0.12), 0x1a1c1f), col(cyl(0.013, 0.013, 0.02, 10), 0x203048).translate(0, -0.03, -0.148)]; const ro: [number, number, number][] = []; for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { a.push(col(mv(bev(0.022, 0.014, 0.15, 0.004), x * 0.09, 0.01, z * 0.105, 0, x * z * 0.72), g), col(cyl(0.014, 0.014, 0.035, 12, 'y'), 0x2a2c2f).translate(x * 0.14, 0.02, z * 0.155), col(bev(0.01, 0.06, 0.02, 0.002), g).translate(x * 0.14, -0.03, z * 0.155)); ro.push([x * 0.14, 0.042, z * 0.155]); } r = { body: merge(a), rotors: ro, R: 0.115 }; }
   else { const a: G[] = [col(cyl(0.26, 0.26, 0.14, 6, 'y'), CF), col(cyl(0.2, 0.17, 0.08, 6, 'y'), 0x202326).translate(0, 0.1, 0), col(bev(0.2, 0.09, 0.3, 0.01), 0x1b3f8a).translate(0, 0.18, 0), col(mv(new THREE.SphereGeometry(0.05, 12, 9), 0, -0.12, -0.2), 0x1a1c1f)]; const ro: [number, number, number][] = []; for (let i = 0; i < 6; i++) { const t = i / 6 * 6.283 + 0.52; const x = Math.sin(t), z = Math.cos(t); a.push(col(mv(cyl(0.016, 0.016, 0.62, 8), x * 0.45, 0, z * 0.45, 0, t), CF), col(cyl(0.03, 0.03, 0.05, 12, 'y'), 0x333638).translate(x * 0.76, 0.03, z * 0.76)); ro.push([x * 0.76, 0.065, z * 0.76]); } for (const s of [-1, 1]) a.push(col(mv(cyl(0.01, 0.01, 0.7, 6), s * 0.24, -0.34, 0), CF), col(mv(cyl(0.01, 0.01, 0.3, 6, 'y'), s * 0.22, -0.2, 0.15), CF), col(mv(cyl(0.01, 0.01, 0.3, 6, 'y'), s * 0.22, -0.2, -0.15), CF)); r = { body: merge(a), rotors: ro, R: 0.27 }; }
   return (c['d' + kind] = r);
 }
+
 export function rocketMini(): G { const g = rocket(0).clone(); g.scale(0.92, 0.92, 0.92); return g; }

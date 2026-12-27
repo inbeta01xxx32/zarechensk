@@ -6,10 +6,10 @@ const I = ({ n, s = 18 }: { n: string; s?: number }) => <svg width={s} height={s
 function Compass({ h }: { h: any }) { const b = h.bearing, pts = []; for (let d = -75; d <= 75; d += 15) { const a = ((Math.round(b / 15) * 15 + d) % 360 + 360) % 360; pts.push({ a, x: 50 + d / 150 * 100, card: a % 90 === 0 ? ['N', 'E', 'S', 'W'][a / 90] : a % 45 === 0 ? ['NE', 'SE', 'SW', 'NW'][(a - 45) / 90] : String(a).padStart(3, '0') }); } return <div className="compass"><div className="compass-rule" />{pts.map((p, i) => <span key={i} style={{ left: p.x + '%' }} className={p.card.length > 2 ? 'deg' : 'card'}>{p.card}</span>)}<i /></div>; }
 const Mark = ({ m, cls = '', children }: any) => <div className={'worldmark ' + cls} style={{ left: m.x + '%', top: m.y + '%' }}><div className="wm-diamond" />{children}<small>{m.d > 0 ? `${m.d | 0} m` : ''}</small></div>;
 export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
-  if (!h?.gun) return null; const d = h.drone;
-  return <div className={'hud ' + (d ? 'drone-hud' : '')}>
+  if (!h?.gun) return null; const d = h.drone, m = h.missile;
+  return <div className={'hud ' + (d ? 'drone-hud' + (d.fixed ? ' fixed-wing' : '') : m ? 'missile-hud' : '')}>
     <div className={'fps-tag mono' + (h.perf.fps < 40 ? ' low' : '')}>{h.perf.fps} FPS · {h.perf.ms} MS</div>
-    {!d && <>
+    {!d && !m && <>
       <div className="top-left panel-cut">{h.objective ? <><div className="eyebrow">{h.mission}<span>PHASE {h.phase}/{h.phases}</span></div><div className="obj-title">{h.objective.title}</div><div className="obj-text">{h.objective.text}</div>{h.objective.progress > 0 && <div className="progress"><i style={{ width: Math.min(100, h.objective.progress * 100) + '%' }} /></div>}</> : <><div className="eyebrow">FREE BATTLE · ZARECHENSK DISTRICT</div><div className="obj-title">No fixed objectives</div><div className="obj-text">Fight, capture ground, test equipment. <Key>F6</Key> opens sandbox tools.</div></>}</div>
       <Compass h={h} /><div className="top-right mono"><span>{h.fps} FPS</span><span>{h.stats.kills} KILLS</span><span>{Math.floor(h.time / 60)}:{String(Math.floor(h.time % 60)).padStart(2, '0')}</span></div>
       <div className="map-wrap"><MapCanvas game={game} /><div className="map-label mono">GRID {Math.floor((h.pos[0] + 2048) / 100)} {Math.floor((h.pos[2] + 2048) / 100)} <Key>M</Key></div></div>
@@ -18,22 +18,31 @@ export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
       <div className="drone-quick"><span><Key>8</Key>LAUNCH {h.droneCfg?.airframe?.toUpperCase()}</span><span><Key>9</Key>CYCLE</span><span><Key>U</Key>HANGAR</span></div>
       {!h.scoped && !h.veh && <div className="reticle"><i /><i /><i /><i /><b /></div>}{h.scoped && <Scope zoom={h.zoom} />}{h.veh && <Vehicle h={h} />}
     </>}
-    {h.objectiveMark && !d && <Mark m={h.objectiveMark} cls="objective"><strong>OBJECTIVE</strong></Mark>}
-    {h.marks?.map((m: any) => <Mark key={m.id} m={m} cls={m.selected ? 'marked selected' : 'marked'}><strong>{m.tag || 'MARK'} · {m.id}</strong></Mark>)}
-    {h.contacts?.map((m: any, i: number) => <div key={i} className={'contact ' + (m.f ? 'hostile' : 'friendly')} style={{ left: m.x + '%', top: m.y + '%' }}><i />{m.d < 120 && <small>{m.name}</small>}</div>)}
-    {h.dirs?.map((q: any, i: number) => <div key={i} className="damage-arc" style={{ transform: `translate(-50%,-50%) rotate(${-q.a}rad)`, opacity: q.k }} />)}
-    {h.hit > 0 && <div className={'hitmark ' + (h.hitKill ? 'kill' : '')}><i /><i /><i /><i /></div>}
+    {h.objectiveMark && !d && !m && <Mark m={h.objectiveMark} cls="objective"><strong>OBJECTIVE</strong></Mark>}
+    {!m && h.marks?.map((m: any) => <Mark key={m.id} m={m} cls={m.selected ? 'marked selected' : 'marked'}><strong>{m.tag || 'MARK'} · {m.id}</strong></Mark>)}
+    {!m && h.contacts?.map((m: any, i: number) => <div key={i} className={'contact ' + (m.f ? 'hostile' : 'friendly')} style={{ left: m.x + '%', top: m.y + '%' }}><i />{m.d < 120 && <small>{m.name}</small>}</div>)}
+    {!m && h.dirs?.map((q: any, i: number) => <div key={i} className="damage-arc" style={{ transform: `translate(-50%,-50%) rotate(${-q.a}rad)`, opacity: q.k }} />)}
+    {!m && h.hit > 0 && <div className={'hitmark ' + (h.hitKill ? 'kill' : '')}><i /><i /><i /><i /></div>}
     {h.nukeT > 0 && <div className="nuke-count"><b>NUCLEAR RELEASE</b><span>{Math.max(0, h.nukeT).toFixed(1)}</span><small>SECONDS · ALL UNITS INSIDE THE RING ARE BREAKING CONTACT</small></div>}
     {!(h.nukeT > 0) && h.inbound > 0 && <div className="nuke-count"><b>{h.inboundKind === 'icbm' ? 'BALLISTIC IMPACT' : 'CRUISE IMPACT'}</b><span>{Math.max(0, Math.ceil(h.inboundEta))}</span><small>SECONDS · {h.inbound} INBOUND</small></div>}
-    {h.nukeMark && <Mark m={h.nukeMark} cls="marked nuke-mark"><strong>NUCLEAR AIM POINT</strong></Mark>}
-    {h.nukeArm && !(h.nukeT > 0) && <div className="nuke-armed"><b>{STRIKE[h.strikeMode as keyof typeof STRIKE].short} ARMED</b><span><Key>M</Key> MAP · PLACE AIM POINT</span></div>}
-    <div className="radio-log">{(h.radioLog ?? []).map((m: any, i: number, a: any[]) => <div key={i} className={'log-line ' + m.kind + (i === a.length - 1 ? ' last' : '')}><span className="log-t">T+{Math.floor(m.at / 60)}:{String(Math.floor(m.at % 60)).padStart(2, '0')}</span>{m.text}</div>)}</div>
-    <div className="messages">{h.messages.map((m: any, i: number) => <div key={i} className={'msg ' + m.kind} style={{ opacity: Math.min(1, m.t) }}>{m.text}</div>)}</div>
-    {h.interact && !d && <div className="interact"><Key>F</Key> {h.interact}</div>}
-    {h.time < 35 && !d && <div className="hint-strip">SHIFT sprint · C crouch · Z prone · Q/E lean · R reload · 1-7 weapons · 8/9 drone · F enter · M map & special weapon · F2 screenshot</div>}
-    {d && <DroneHud h={h} />}{h.impact && d && <Mark m={h.impact} cls="impact"><strong>IMPACT</strong></Mark>}
+    {!(h.nukeT > 0) && h.bombers > 0 && <div className="nuke-count"><b>BOMBER RUN</b><span>{h.bombers}</span><small>AIRCRAFT INBOUND · WEAPON RELEASE ON TARGET</small></div>}
+    {h.nukeMark && !m && <Mark m={h.nukeMark} cls="marked nuke-mark"><strong>NUCLEAR AIM POINT</strong></Mark>}
+    {h.nukeArm && !m && !(h.nukeT > 0) && <div className="nuke-armed"><b>{STRIKE[h.strikeMode as keyof typeof STRIKE].short} ARMED</b><span><Key>M</Key> MAP · PLACE AIM POINT</span></div>}
+    {!m && <div className="radio-log">{(h.radioLog ?? []).map((m: any, i: number, a: any[]) => <div key={i} className={'log-line ' + m.kind + (i === a.length - 1 ? ' last' : '')}><span className="log-t">T+{Math.floor(m.at / 60)}:{String(Math.floor(m.at % 60)).padStart(2, '0')}</span>{m.text}</div>)}</div>}
+    <div className="messages">{(m ? h.messages.slice(-2) : h.messages).map((m: any, i: number) => <div key={i} className={'msg ' + m.kind} style={{ opacity: Math.min(1, m.t) }}>{m.text}</div>)}</div>
+    {h.interact && !d && !m && <div className="interact"><Key>F</Key> {h.interact}</div>}
+    {h.time < 35 && !d && !m && <div className="hint-strip">SHIFT sprint · C crouch · Z prone · Q/E lean · R reload · 1-7 weapons · 8/9 drone · F enter · M map & special weapon · F2 screenshot</div>}
+    {d && <DroneHud h={h} />}{m && <MissileHud h={m} />}{h.impact && d && <Mark m={h.impact} cls="impact"><strong>IMPACT</strong></Mark>}
   </div>;
 });
+function MissileHud({ h }: any) {
+  return <div className="vehicle-hud panel-cut missile-readout">
+    <div className="eyebrow">MANUAL CRUISE MISSILE · LIVE CONTROL</div>
+    <div className="veh-speed"><b>{h.speed.toFixed(0)}</b><span>m/s</span></div>
+    <div className="veh-bottom"><span>ALT {h.alt.toFixed(0)} M</span><span>THROTTLE {Math.round(h.throttle * 100)}%</span><span>TGT {h.range.toFixed(0)} M</span></div>
+    <div className="veh-controls"><Key>MOUSE</Key> steer <Key>W/S</Key> throttle <Key>SPACE/CTRL</Key> climb/dive <Key>X</Key> detonate <Key>F</Key> return</div>
+  </div>;
+}
 function Vehicle({ h }: any) { return <div className="vehicle-hud panel-cut"><div className="eyebrow">{h.veh.type.toUpperCase()} · {h.veh.gunner ? 'GUNNER OPTIC' : h.veh.third ? 'EXTERNAL CAMERA' : 'DRIVER'}</div><div className="veh-speed"><b>{Math.abs(h.veh.speed) | 0}</b><span>km/h</span></div><div className="veh-bottom"><span>HULL {Math.ceil(h.veh.hp)}%</span><span>{h.veh.reload > 0 ? `LOADING ${h.veh.reload.toFixed(1)}s` : 'MAIN ARMAMENT READY'}</span></div><div className="veh-controls"><Key>W/S</Key> throttle <Key>A/D</Key> steer <Key>RMB</Key> gunner <Key>LMB</Key> main gun <Key>SPACE</Key> coax <Key>V</Key> camera <Key>F</Key> dismount</div>{h.bore && <Mark m={h.bore} cls="bore"><strong>{h.bore.d | 0} m</strong></Mark>}</div>; }
 function Scope({ zoom = 4.6 }: { zoom?: number }) { return <div className="scope"><svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice"><defs><mask id="sm"><rect width="1000" height="1000" fill="white" /><circle cx="500" cy="500" r="490" fill="black" /></mask></defs><rect width="1000" height="1000" fill="#020303" mask="url(#sm)" /><g stroke="rgba(20,24,20,.85)" strokeWidth="2.2" fill="none"><path d="M500 60V820M60 500H940" /><path d="M500 480l-10 20 10 20 10-20zM500 540l-10 20 10 20 10-20zM500 600l-10 20 10 20 10-20zM500 660l-10 20 10 20 10-20z" fill="rgba(20,24,20,.85)" /><path d="M120 700h90M120 700v-30M210 700v-30M150 700v-15M180 700v-15M120 760h90M120 760v-30M210 760v-30M120 820h90M120 820v-30M210 820v-30" /><path d="M450 500h-20M550 500h20M500 450v-20" /></g><g fill="rgba(20,24,20,.85)" fontSize="22" fontFamily="monospace"><text x="225" y="708">2</text><text x="225" y="768">4</text><text x="225" y="828">6</text><text x="515" y="850">{zoom >= 8 ? '10× SVD MOD' : zoom >= 5 ? '6× OPTIC' : 'PSO-1 · 4×24'}</text></g>{zoom >= 8 && <g fill="rgba(190,255,190,.85)">{[1, 2, 3, 4, 5, 6, 7, 8].flatMap(k => [
   <circle key={'h' + k} cx={500 + k * 30} cy={500} r="2.6" />, <circle key={'hl' + k} cx={500 - k * 30} cy={500} r="2.6" />,
@@ -45,7 +54,7 @@ function Bars({ v, n = 9, flip = false }: { v: number; n?: number; flip?: boolea
 /** Analogue goggle OSD: character-cell layout, corners only, centre kept clear. */
 function DroneHud({ h }: any) {
   const d = h.drone;
-  const fpv = d.type === 'fpv' || d.type === 'fiber';
+  const fpv = d.type === 'fpv' || d.type === 'fiber', fixed = !!d.fixed;
   const mm = String(Math.floor(d.flightTime / 60)).padStart(2, '0'), ss = String(Math.floor(d.flightTime % 60)).padStart(2, '0');
   const sig = d.fiber ? 100 : Math.round(d.sig * 100);
   const noise = d.fiber ? 0 : Math.round((1 - d.sig) * 100);
@@ -72,7 +81,7 @@ function DroneHud({ h }: any) {
     {/* top-right: timer, recorder, mode */}
     <div className="c tr">
       <div className="row jend"><span className="k">T+</span><b>{mm}:{ss}</b><span className="rec"><i />REC</span></div>
-      <div className="row jend"><span className="k">{fpv ? (d.acro ? 'ACRO' : 'ANGLE') : 'GPS HOLD'}</span><span className="k">FPV-{String(Math.abs(d.name.length * 7) % 90 + 10)}</span></div>
+      <div className="row jend"><span className="k">{fixed ? 'CHASE CAMERA · LOW-ALT ASSIST' : fpv ? (d.acro ? 'ACRO' : 'ANGLE') : 'GPS HOLD'}</span><span className="k">FPV-{String(Math.abs(d.name.length * 7) % 90 + 10)}</span></div>
     </div>
 
     {/* warnings, top centre */}
@@ -101,7 +110,7 @@ function DroneHud({ h }: any) {
 
     {/* mode line, bottom centre */}
     <div className="c bc">
-      <span className="keys"><Key>F</Key> RETURN <Key>W/S</Key> {d.acro ? 'THR' : 'FWD'} <Key>SPACE/CTRL</Key> ALT {fpv ? <><Key>V</Key> ACRO</> : <><Key>Q/E</Key> YAW <Key>WHEEL</Key> ZOOM</>}{d.hasThermal && <><Key>Z</Key> THM</>}</span>
+      <span className="keys"><Key>F</Key> RETURN {fixed ? <><Key>MOUSE</Key> STEER <Key>W/S</Key> THR <Key>SPACE/CTRL</Key> ALT <Key>RMB</Key> BOMB <Key>Q/E</Key> YAW</> : <><Key>W/S</Key> {d.acro ? 'THR' : 'FWD'} <Key>SPACE/CTRL</Key> ALT {fpv ? <><Key>V</Key> ACRO</> : <><Key>Q/E</Key> YAW <Key>WHEEL</Key> ZOOM</>}</>}{d.hasThermal && <><Key>Z</Key> THM</>}</span>
       <span className="live">● LIVE</span>
     </div>
 

@@ -3,8 +3,21 @@ import { AUDIO } from './assets';
 import { clamp, loadBuffer, pick, rand } from './util';
 import type { Surf } from './phys';
 
-export type GunSound = 'ak' | 'mg' | 'svd' | 'pistol';
+export type GunSound = 'ak' | 'mg' | 'svd' | 'mosin' | 'pm' | 'rpg';
 const SOUND = 343;
+/**
+ * Each inventory weapon has its own recorded near/mid/far family. The source recordings are
+ * documented in src/assets/CREDITS.md; stand-ins are identified there rather than being presented
+ * as recordings of the exact weapon model.
+ */
+const GUN_SETS: Record<GunSound, { own: string[]; close: string[]; mid: string[]; far: string[]; gain: number; big: boolean }> = {
+  ak: { own: ['ak0', 'ak1', 'ak2', 'ak3'], close: ['ak0', 'ak1', 'ak2', 'ak3'], mid: ['ak_mid0', 'ak_mid1'], far: ['ak_far0', 'ak_far1'], gain: 1.25, big: false },
+  mg: { own: ['mg0', 'mg1', 'mg2'], close: ['mg0', 'mg1', 'mg2'], mid: ['mg_mid0'], far: ['mg_far0', 'mg_far1'], gain: 1.3, big: true },
+  svd: { own: ['svd0', 'svd1'], close: ['svd0', 'svd1'], mid: ['svd_mid0'], far: ['svd_far0', 'svd_far1'], gain: 1.35, big: true },
+  mosin: { own: ['mosin0', 'mosin1', 'mosin2'], close: ['mosin0', 'mosin1', 'mosin2'], mid: ['mosin_mid0'], far: ['mosin_far0', 'mosin_far1'], gain: 1.4, big: true },
+  pm: { own: ['pm0', 'pm1', 'pm2'], close: ['pm0', 'pm1', 'pm2'], mid: ['pm_mid0'], far: ['pm_far0', 'pm_far1'], gain: 0.95, big: false },
+  rpg: { own: ['rpg0', 'rpg1'], close: ['rpg0', 'rpg1'], mid: ['rpg_mid0'], far: ['rpg_far0', 'rpg_far1'], gain: 1.1, big: true },
+};
 /** Procedural one-shot buffer: f(t, i) returns a sample in -1..1 for time t (seconds). */
 function synth(c: BaseAudioContext & { sampleRate: number; createBuffer(ch: number, len: number, sr: number): AudioBuffer }, dur: number, f: (t: number, i: number) => number): AudioBuffer {
   const n = Math.floor(c.sampleRate * dur), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
@@ -156,12 +169,22 @@ export class Audio {
 
   /** Gun report built from the right recording for the range, plus the outdoor slap-back. */
   gun(kind: GunSound, pos: THREE.Vector3, own = false) {
-    const d = pos.distanceTo(this.ear); const r = rand(0.96, 1.05); if (own) { const n = kind === 'ak' ? 'ak' + Math.floor(Math.random() * 4) : kind === 'mg' ? 'mg' + Math.floor(Math.random() * 3) : kind === 'svd' ? 'svd' + Math.floor(Math.random() * 2) : 'pistol'; const big = kind === 'mg' || kind === 'svd'; this.play(n, { gain: kind === 'svd' ? 1.4 : kind === 'mg' ? 1.35 : kind === 'pistol' ? 0.95 : 1.3, rate: r, wet: 0.7, prio: true }); this.play(big ? 'synth_shot_big' : 'synth_shot', { gain: kind === 'pistol' ? 0.55 : 0.95, rate: r * rand(0.96, 1.04), wet: 0.55, prio: true }); if (big) this.play('synth_thud', { gain: kind === 'mg' ? 0.32 : 0.55, rate: rand(0.95, 1.05), wet: 0.5, prio: true }); return; }
+    const set = GUN_SETS[kind], d = pos.distanceTo(this.ear), r = rand(0.96, 1.05);
+    if (own) {
+      this.play(pick(set.own), { gain: set.gain, rate: r, wet: 0.7, prio: true });
+      // The rocket's source already contains its launch motor. Keep the synthetic body only as a
+      // low-level transient layer for the small arms, not as a replacement for a recording.
+      if (kind !== 'rpg') {
+        this.play(set.big ? 'synth_shot_big' : 'synth_shot', { gain: kind === 'pm' ? 0.42 : 0.72, rate: r * rand(0.96, 1.04), wet: 0.55, prio: true });
+        if (set.big) this.play('synth_thud', { gain: kind === 'mg' ? 0.28 : 0.42, rate: rand(0.95, 1.05), wet: 0.5, prio: true });
+      } else this.play('launch', { gain: 0.38, rate: 0.82, wet: 0.4, prio: true });
+      return;
+    }
     const bucket = `${kind}:${Math.round(pos.x / 8)}:${Math.round(pos.z / 8)}`, now = this.ctx?.currentTime ?? 0; if (this.voices > 24 && now - (this.shotAt.get(bucket) ?? -99) < (d < 75 ? 0.065 : 0.18)) return; this.shotAt.set(bucket, now); if (this.shotAt.size > 96) this.shotAt.delete(this.shotAt.keys().next().value!);
-    const big = kind === 'mg' || kind === 'svd'; const close = clamp(1 - (d - 25) / 55, 0, 1), far = clamp((d - 170) / 260, 0, 1), mid = Math.max(0, 1 - close * 0.75) * (1 - far);
-    if (close > 0) this.play(big ? 'mg' + Math.floor(Math.random() * 3) : 'ak' + Math.floor(Math.random() * 4), { pos, gain: close * 0.85, ref: 14, rate: r, wet: 0.3 });
-    if (mid > 0 && (close < 0.65 || this.voices < 28)) this.play(big ? 'mg_mid0' : 'ak_mid' + Math.floor(Math.random() * 2), { pos, gain: mid * 0.9, ref: 26, rate: r, wet: 0.4 });
-    if (far > 0 && (mid < 0.65 || this.voices < 28)) this.play(pick(big ? ['mg_far0', 'mg_far1'] : ['ak_far0', 'ak_far1']), { pos, gain: far * clamp(0.62 * (1 - (d - 200) / 2200), 0.08, 0.6), raw: true, rate: r });
+    const close = clamp(1 - (d - 25) / 55, 0, 1), far = clamp((d - 170) / 260, 0, 1), mid = Math.max(0, 1 - close * 0.75) * (1 - far);
+    if (close > 0) this.play(pick(set.close), { pos, gain: close * 0.85, ref: 14, rate: r, wet: 0.3 });
+    if (mid > 0 && (close < 0.65 || this.voices < 28)) this.play(pick(set.mid), { pos, gain: mid * 0.9, ref: 26, rate: r, wet: 0.4 });
+    if (far > 0 && (mid < 0.65 || this.voices < 28)) this.play(pick(set.far), { pos, gain: far * clamp(0.62 * (1 - (d - 200) / 2200), 0.08, 0.6), raw: true, rate: r });
   }
   explosion(pos: THREE.Vector3, size: number) {
     const d = pos.distanceTo(this.ear); const big = size > 3.6, mega = size >= 6.5; const ref = mega ? 58 : big ? 34 : 14;
@@ -170,14 +193,14 @@ export class Audio {
       // the charge itself: recorded report, pitched down and low-passed by mass, plus the sub layer
       if (mega) {
         this.play('synth_boom_heavy', { pos, gain: near * 1.5, ref, rate: rand(0.9, 1), wet: 0.95, prio: true });
-        this.play(pick(['exp0', 'exp1']), { pos, gain: near * 1.2, ref, rate: rand(0.66, 0.76), lp: 5400, wet: 0.7, prio: true });
+        this.play(pick(['exp0', 'exp1', 'exp2', 'exp3']), { pos, gain: near * 1.2, ref, rate: rand(0.66, 0.76), lp: 5400, wet: 0.7, prio: true });
         this.play('exp2', { pos, gain: near * 0.55, ref, rate: 0.52, lp: 2600, delay: rand(0.05, 0.12), wet: 0.6 });
         // outdoor slap-back off the treeline, then the very low tail that carries for seconds
         this.play('synth_boom', { pos, gain: near * 0.62, ref: 60, rate: 0.56, delay: 0.42, wet: 1, lp: 900 });
         this.play('synth_boom_heavy', { pos, gain: near * 0.34, ref: 60, rate: 0.55, delay: 1.3, wet: 0.85, lp: 220 });
       } else if (big) {
         this.play('synth_boom', { pos, gain: near * 1.32, ref, rate: rand(0.9, 1.02), wet: 0.8, prio: true });
-        this.play(pick(['exp0', 'exp1']), { pos, gain: near * 1.2, ref: 26, rate: rand(0.82, 0.94), wet: 0.6 });
+        this.play(pick(['exp0', 'exp1', 'exp2', 'exp3']), { pos, gain: near * 1.2, ref: 26, rate: rand(0.82, 0.94), wet: 0.6 });
         this.play('synth_boom', { pos, gain: near * 0.4, ref: 42, rate: 0.62, delay: 0.34, wet: 0.9, lp: 700 });
       } else {
         this.play('synth_thud', { pos, gain: near * 0.95, ref, rate: rand(0.92, 1.04), wet: 0.75, prio: true });

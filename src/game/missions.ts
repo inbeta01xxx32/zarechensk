@@ -29,7 +29,7 @@ export const MISSIONS: MissionDef[] = [
     ],
   },
   {
-    id: 'crossing', name: '02 · The Volkhovka Crossing', sub: 'Volkhovka Bridge · 17:20', brief: 'Two armoured columns are converging on the only intact bridge. Get a reconnaissance drone overhead, designate targets for the battery, and keep the crossing closed.', sky: 'dusk', weather: 'clear', start: [150, -50], yaw: -1.57, allies: 4, difficulty: 1, arty: true, drones: ['fpv', 'fiber', 'recon', 'bomber'],
+    id: 'crossing', name: '02 · The Volkhovka Crossing', sub: 'Volkhovka Bridge · 17:20', brief: 'Two armoured columns are converging on the only intact bridge. Get a reconnaissance drone overhead, designate targets for the battery, and keep the crossing closed.', sky: 'dusk', weather: 'clear', start: [150, -50], yaw: -1.57, allies: 4, difficulty: 1, arty: true, drones: ['fpv', 'fiber', 'recon', 'bomber', 'shahed'],
     spawn: [F(150, -38, 3), E(320, -150, 4), E(330, -40, 3, 'mg'), V1('tank', 370, -100, 1.6, 'armour'), V1('bmp', 390, -160, 1.5, 'armour'), V1('uaz', 335, -185, 1.6)],
     phases: [
       { kind: 'drone', drone: 'recon', title: 'Mark the armoured column', text: 'Launch the recon quad, climb above the far bank and mark both armoured vehicles.', tag: 'armour', count: 2, hint: 'Press 7 for recon. Mouse or Q/E turns, wheel zooms, Z thermal, G marks what is under the reticle. Marked contacts are shared with the squad.' },
@@ -40,7 +40,7 @@ export const MISSIONS: MissionDef[] = [
     ],
   },
   {
-    id: 'sosnovka', name: '03 · Sosnovka', sub: 'Sosnovka village · 09:10 · rain', brief: 'Enemy drone teams are using the village as a screen. Clear the outer farms, destroy their two jammers, then take the main street with your fireteam.', sky: 'overcast', weather: 'rain', start: [-1100, 425], yaw: -1.4, allies: 4, difficulty: 1.1, arty: true, drones: ['fpv', 'fiber', 'recon', 'bomber'],
+    id: 'sosnovka', name: '03 · Sosnovka', sub: 'Sosnovka village · 09:10 · rain', brief: 'Enemy drone teams are using the village as a screen. Clear the outer farms, destroy their two jammers, then take the main street with your fireteam.', sky: 'overcast', weather: 'rain', start: [-1100, 425], yaw: -1.4, allies: 4, difficulty: 1.1, arty: true, drones: ['fpv', 'fiber', 'recon', 'bomber', 'shahed'],
     spawn: [F(-1080, 430, 3), E(-940, 400, 4), E(-850, 500, 4, 'mg'), E(-900, 590, 3, 'dmr'), { kind: 'device', at: [-850, 415], device: 'jammer', f: 1, tag: 'jam1' }, { kind: 'device', at: [-930, 575], device: 'jammer', f: 1, tag: 'jam2' }, V1('uaz', -870, 470, 0.4), V1('truck', -950, 440, 0.4)],
     phases: [
       { kind: 'capture', title: 'Take the western farmsteads', text: 'Move along the road and clear the first houses. Rain muffles footsteps but the mud will slow vehicles.', at: [-985, 440], r: 30, hold: 16, hint: 'Houses are enterable. Doors and windows provide real cover; 7.62 mm can penetrate timber.' },
@@ -51,7 +51,7 @@ export const MISSIONS: MissionDef[] = [
     ],
   },
   {
-    id: 'blacksky', name: '04 · Black Sky', sub: 'Height 112.4 · 23:50', brief: 'A radar on Height 112.4 is guiding their night bombers. Infiltrate with a thermal recon drone, silence the radar, and survive the response.', sky: 'night', weather: 'clear', start: [610, 1140], yaw: 0.2, allies: 3, difficulty: 1.2, arty: true, drones: ['fpv', 'fiber', 'recon', 'bomber'],
+    id: 'blacksky', name: '04 · Black Sky', sub: 'Height 112.4 · 23:50', brief: 'A radar on Height 112.4 is guiding their night bombers. Infiltrate with a thermal recon drone, silence the radar, and survive the response.', sky: 'night', weather: 'clear', start: [610, 1140], yaw: 0.2, allies: 3, difficulty: 1.2, arty: true, drones: ['fpv', 'fiber', 'recon', 'bomber', 'shahed'],
     spawn: [F(615, 1135, 2), E(640, 1050, 4), E(660, 990, 3, 'mg'), E(610, 970, 3, 'dmr'), { kind: 'device', at: [637, 1001], device: 'radar', f: 1, tag: 'radar' }, { kind: 'drone', at: [680, 1060], drone: 'bomber', f: 1 }, V1('uaz', 670, 1030, 1.2)],
     phases: [
       { kind: 'reach', title: 'Infiltrate the southern tree line', text: 'Move quietly to the foot of the height. Your night-vision goggles amplify available light; thermals see through the dark, not through walls.', at: [628, 1090], r: 18, hint: 'N toggles night vision. Use a drone with Z for thermal. Enemy detection range is reduced at night.' },
@@ -61,7 +61,7 @@ export const MISSIONS: MissionDef[] = [
     ],
   },
   {
-    id: 'longfront', name: '05 · The Long Front', sub: 'Kombinat No. 7 · winter · 07:00', brief: 'The final assault: cross the rail yards, destroy the armoured reserve, seize the factory halls and break the counterattack in deep snow.', sky: 'overcast', weather: 'snow', winter: true, start: [1100, 420], yaw: -1.1, allies: 5, difficulty: 1.25, arty: true, drones: ['fpv', 'fiber', 'recon', 'bomber'],
+    id: 'longfront', name: '05 · The Long Front', sub: 'Kombinat No. 7 · winter · 07:00', brief: 'The final assault: cross the rail yards, destroy the armoured reserve, seize the factory halls and break the counterattack in deep snow.', sky: 'overcast', weather: 'snow', winter: true, start: [1100, 420], yaw: -1.1, allies: 5, difficulty: 1.25, arty: true, drones: ['fpv', 'fiber', 'recon', 'bomber', 'shahed'],
     spawn: [F(1110, 425, 4), E(1190, 460, 5), E(1240, 520, 4, 'mg'), E(1330, 470, 4, 'dmr'), E(1370, 600, 4, 'at'), V1('tank', 1300, 620, 0, 'reserve'), V1('tank', 1370, 640, 0.2, 'reserve'), V1('bmp', 1280, 570, 0.2, 'reserve')],
     phases: [
       { kind: 'capture', title: 'Cross the rail yard', text: 'Snow exposes movement. Advance between the workshops and secure the western gate.', at: [1190, 480], r: 30, hold: 18, hint: 'Vehicles throw less dust but tracks are slower off-road. Use the factory walls to mask tank fire.' },

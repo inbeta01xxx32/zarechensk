@@ -1,21 +1,30 @@
 # Recorded audio and asset provenance
 
-All runtime assets are local. No runtime service is called. Audio was decoded from local MP3 data and mastered into mono 44.1/32 kHz MP3s. Synthetic processing (filtering, mixing, reverberation, sub-bass and loop crossfades) is layered over the recordings; the underlying reports are real field recordings.
+All runtime assets are local. No runtime service is called. Audio was decoded from local MP3 data and mastered into mono 44.1 kHz MP3s. Synthetic processing (filtering, mixing, reverberation, sub-bass and loop crossfades) is layered over the recordings; the underlying reports are real field recordings.
 
-## The Free Firearm Sound Library — CC0 1.0
-Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney.
-https://opengameart.org/content/the-free-firearm-sound-library
-- AKM close reports: AK-47/C_28P.wav, four onsets at 0.609, 3.253, 6.016, 9.154 s.
-- AKM mid layer: AK-47/C_31P.wav at 0.354 and 4.415 s.
-- PKM close reports: Mosin Nagant/M_21P.wav at 1.033, 5.019, 9.154 s; mid layer M_26P.wav at 6.101 s.
-- SVD close reports: Mosin Nagant takes layered with Tikka/W_29P.wav at 0.574 s.
-- Pistol handling reference: PPSh/P_30P.wav at 0.968 s.
-Far reports are air-filtered and echo-processed versions of the same recordings, not unrelated stock effects.
+## Recorded firearm reports — CC0 1.0
+
+The current build uses the lossless single-take cuts in **Sidekick Sounds** (https://github.com/blkpanfa/sidekick-sounds), whose manifest identifies the original **Free Firearm Sound Library** recordings by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (https://opengameart.org/content/the-free-firearm-sound-library). The takes were trimmed at their onsets, filtered, levelled and encoded locally as mono 44.1 kHz MP3s. Far layers are filtered versions of those same takes.
+
+- **AKM / AK-74M:** AK-47 near and mid takes (`ak-47-near-shot1–4`, `ak-47-mid-shot1–2`). The AK-74M uses the AK-47 recording as a disclosed stand-in; no exact AK-74M recording is claimed.
+- **PKM:** PPSh-41 near/mid takes (`ppsh-near-shot1–3`, `ppsh-mid-shot1`), with a lower mixer pitch for weight. This is a stand-in, not a PKM recording.
+- **SVD Dragunov:** Tikka T3 near/mid takes (`tikka-near-shot1–2`, `tikka-mid-shot1`), a disclosed bolt-action stand-in.
+- **Mosin M91/30:** Mosin-Nagant near/mid takes (`mosin-nagant-near-shot1–3`, `mosin-nagant-mid-shot1`).
+- **PM Makarov:** Walther PPQ 9 mm near/mid takes (`walther-ppq-near-shot1–3`, `walther-ppq-mid-shot1`), a disclosed stand-in.
+- **RPG-7V2:** Atlesque's CC0 processed `shot-rpg-1` and `shot-rpg-2` (https://github.com/atlesque/mbp-scrum-city). Those files combine a Mossberg 190 report from the Free Firearm Sound Library above, `boost_0.mp3` by **ezduzziteh** (https://opengameart.org/content/boost-or-launch-or-thruster-sound-effect), and `missile.wav` by **mikeask** (https://opengameart.org/content/missile-sound). They are not represented as an actual RPG-7 firing recording; the processing chain is documented by Atlesque.
+
+## Recorded explosions — CC0 1.0
+
+The `exp0–exp3` and `exp_far0–exp_far2` files are processed from the USC Cinema / Sunset Editorial explosion collections preserved on the Internet Archive:
+- https://archive.org/details/SSE_Library_EXPLOSIONS — **CC0 1.0 Universal**.
+- https://archive.org/details/Red_Library_Explosions — **CC0 1.0 Universal**.
+
+The local processing chain is the OpenSpace game's CC0 `vehicle_boom` set (https://github.com/wr-max52/openspace-game), mixed to mono, high-passed at 30 Hz, trimmed to three seconds and encoded here. The archive licence pages were checked directly; the recordings are real explosion takes, not synthesized booms.
 
 ## Freesound CC0 previews (source ID / author ID as hosted)
 Drone motors: 383852/2278166, 854466/71257, 677833/5287430, 680584/9405507.
 Distant battle: 404334/6090639, 823852/10983022, 675591/2524442.
-Artillery: 486027/2524442. Explosions: 165808/2872744, 530163/8338966, 674910/2524442, 523224/10770856, 879283/19512113, 209769/2012390, 149966/2514850.
+Artillery: 486027/2524442. (The current `exp*` explosion files use the USC/Sunset Editorial sources listed above instead.)
 Vehicle engines: 187676/71257, 186934/545448. Bullet crack/flyby: 855248/71257, 505238/150886.
 Ricochets: 345413/4038846, 392975/5937039, 30932/15696. Shell: 773860/15468302.
 Body falls: 504626/4437257, 504617/7704891. Wind/field: 370808/2774517, 579557/1166611. Rain: 371710/6512973.
@@ -43,6 +52,12 @@ Scanned firearms (CC0): service_pistol (PM Makarov stand-in) and bolt_action_rif
 ## Real weapon and aircraft models
 
 The following assets are redistributed with their original attribution and licence. Geometry was reoriented/scaled or split for first-person, infantry and projectile use; some textures were resized and embedded in standalone GLB files. Materials and attachment points were adapted for the game. No endorsement by the authors is implied.
+
+### CC0 1.0 — realistic aircraft
+
+Source: https://github.com/civ-clone/models-realistic-cc0 — `models/bomber.glb`, dedicated to the public domain under CC0 1.0. Author **dom111 / civ.one**. The repository and embedded GLB metadata state that this model was AI-generated in Meshy on a paid plan and dedicated to the public domain. It is used as the realistic four-engine strategic bomber, scaled and reoriented for gameplay. No national insignia or real-unit endorsement is implied.
+
+The Shahed-like fixed-wing drone is an original procedural gameplay approximation in `src/game/models.ts` (delta wing, fuselage, wingtip rudders and pusher propeller), not an exact Shahed-136 CAD asset and not the civ flying-wing mesh.
 
 ### CC BY 4.0 — Aegis Protocol collection
 
