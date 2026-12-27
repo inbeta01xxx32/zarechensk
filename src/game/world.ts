@@ -117,7 +117,7 @@ export class World {
   setExposure(v: number) { this.exposure = Math.max(0.3, Math.min(2.2, v)); if (this.sky) this.post.u.ex.value = SKIES[this.sky.id].exp * this.exposure; }
   resize() { const c = this.gl.domElement, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight, d = Math.min(devicePixelRatio || 1, 2), pr = d * this.resScale; this.gl.setPixelRatio(1); const W = Math.max(320, Math.round(w * pr)), H = Math.max(180, Math.round(h * pr)); if (this.post.rt && this.post.w === W && this.post.h === H && this.post.rt.samples === this.post.samples) return; this.gl.setSize(W, H, false); this.post.resize(W, H); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
   /** Frame time is a readout only; it never changes the selected quality or render resolution. */
-  govern(ms: number) { if (ms > 220 || ms <= 0) return; this.ft += (ms - this.ft) * 0.07; }
+  govern(ms: number) { if (!Number.isFinite(ms) || ms <= 0) return; this.ft += (Math.min(ms, 1000) - this.ft) * 0.07; }
   fps() { return 1000 / Math.max(1, this.ft); }
   /** Smoothed frame time in milliseconds, for the on-screen performance readout. */
   get frameMs() { return this.ft; }

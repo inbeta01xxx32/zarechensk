@@ -9,6 +9,8 @@ export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
   if (!h?.gun) return null; const d = h.drone, m = h.missile;
   return <div className={'hud ' + (d ? 'drone-hud' + (d.fixed ? ' fixed-wing' : '') : m ? 'missile-hud' : '')}>
     <div className={'fps-tag mono' + (h.perf.fps < 40 ? ' low' : '')}>{h.perf.fps} FPS · {h.perf.ms} MS</div>
+    {h.clip?.active && <div className="clip-status recording"><i />REC {h.clip.remaining.toFixed(1)}s · F4 STOP</div>}
+    {h.clip?.saving && <div className="clip-status saving">SAVING CLIP…</div>}
     {!d && !m && <>
       {h.cutscene && <div className="cutscene-banner panel-cut"><div className="eyebrow">TRANSPORT CUTSCENE</div><b>{h.cutscene.name}</b><span>TO THE BATTLEFIELD</span><div className="cutscene-progress"><i style={{ width: `${h.cutscene.progress * 100}%` }} /></div></div>}
       <div className="top-left panel-cut">{h.objective ? <><div className="eyebrow">{h.mission}<span>PHASE {h.phase}/{h.phases}</span></div><div className="obj-title">{h.objective.title}</div><div className="obj-text">{h.objective.text}</div>{h.objective.progress > 0 && <div className="progress"><i style={{ width: Math.min(100, h.objective.progress * 100) + '%' }} /></div>}</> : <><div className="eyebrow">FREE BATTLE · ZARECHENSK DISTRICT</div><div className="obj-title">No fixed objectives</div><div className="obj-text">Fight, capture ground, test equipment. <Key>F6</Key> opens sandbox tools.</div></>}</div>
@@ -32,7 +34,7 @@ export const Hud = memo(function Hud({ game, h }: { game: Game; h: any }) {
     {!m && <div className="radio-log">{(h.radioLog ?? []).map((m: any, i: number, a: any[]) => <div key={i} className={'log-line ' + m.kind + (i === a.length - 1 ? ' last' : '')}><span className="log-t">T+{Math.floor(m.at / 60)}:{String(Math.floor(m.at % 60)).padStart(2, '0')}</span>{m.text}</div>)}</div>}
     <div className="messages">{(m ? h.messages.slice(-2) : h.messages).map((m: any, i: number) => <div key={i} className={'msg ' + m.kind} style={{ opacity: Math.min(1, m.t) }}>{m.text}</div>)}</div>
     {h.interact && !h.cutscene && !d && !m && <div className="interact"><Key>F</Key> {h.interact}</div>}
-    {h.time < 35 && !h.cutscene && !d && !m && <div className="hint-strip">SHIFT sprint · C crouch · Z prone · Q/E lean · R reload · 1-7 weapons · 8/9 drone · F enter · M map & special weapon · F2 screenshot</div>}
+    {h.time < 35 && !h.cutscene && !d && !m && <div className="hint-strip">SHIFT sprint · C crouch · Z prone · Q/E lean · R reload · 1-7 weapons · 8/9 drone · F enter · M map & special weapon · F2 screenshot · F4 clip</div>}
     {d && <DroneHud h={h} />}{m && <MissileHud h={m} />}{h.impact && d && <Mark m={h.impact} cls="impact"><strong>IMPACT</strong></Mark>}
   </div>;
 });
