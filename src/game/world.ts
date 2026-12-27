@@ -13,6 +13,7 @@ import { U, fx } from './fx';
 import { droneModel, grenadeGeo, initModels, mats, vehicleModel, wheelGeo } from './models';
 import { initRig, Rig, setAkLo } from './rig';
 import { nextFrame } from './util';
+import { CLIP_MAX_HEIGHT, CLIP_MAX_WIDTH } from './recorder';
 
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 /** every: shadow map refresh interval in frames. */
@@ -88,26 +89,12 @@ export class World {
   }
   /** Nothing is drawn past the distance at which fog has fully absorbed it. */
   private reach() { const d = 2.4 / (this.scene.fog as THREE.FogExp2).density; this.far = Math.min(this.q.far, d); this.flora.treeFar = Math.min(this.q.trees, d); this.flora.dirty = true; }
-  setQuality(q: Quality, force = false) {
-    if (q === this.quality && this.inited && !force) return;
-    this.quality = q;
-    // While recording, keep the player's selected tier as a preference. The active preset remains
-    // the lightweight clip preset and is restored from this value when the clip ends.
-    if (!this.recording) this.applyQuality(q);
-  }
-  private applyQuality(q: Quality) {
-    const s = this.q = Q[q]; if (!this.sky) return;
-    this.sky.setShadow(s.shadow, s.sr, s.soft); this.flora.setGrass(s.grass, s.gr); this.flora.shadowR = s.sr; U.uNear.value = s.near; this.post.samples = s.msaa; this.post.compact = !s.hdr; this.post.useAO = s.ao; this.post.useBloom = s.bloom; this.post.bloomN = s.bn; this.post.u.fxaa.value = s.msaa ? 0 : 1; this.fx.quality = s.parts; this.fx.setWeatherCount(s.wx); this.terrain.detail = s.det; this.terrain.setAniso(s.an); this.reach(); this.resize();
-  }
-  /** Temporarily use the cheap GoPro recording path without changing the saved player settings. */
+  setQuality(q: Quality, force = false) { if (q === this.quality && this.inited && !force) return; this.quality = q; const s = this.q = Q[q]; if (!this.sky) return; this.sky.setShadow(s.shadow, s.sr, s.soft); this.flora.setGrass(s.grass, s.gr); this.flora.shadowR = s.sr; U.uNear.value = s.near; this.post.samples = s.msaa; this.post.compact = !s.hdr; this.post.useAO = s.ao; this.post.useBloom = s.bloom; this.post.bloomN = s.bn; this.post.u.fxaa.value = s.msaa ? 0 : 1; this.fx.quality = s.parts; this.fx.setWeatherCount(s.wx); this.terrain.detail = s.det; this.terrain.setAniso(s.an); this.reach(); this.resize(); }
+  /** Temporarily cap capture resolution without changing the gameplay preset or post-processing. */
   setRecording(on: boolean) {
     if (on === this.recording) return;
     this.recording = on;
-    this.post.u.gopro.value = on ? 1 : 0;
-    if (!this.sky) return;
-    this.applyQuality(on ? 'low' : this.quality);
-    // FXAA is redundant with the deliberately blocky clip image and costs another set of taps.
-    if (on) this.post.u.fxaa.value = 0;
+    this.resize();
   }
   get clipRecording() { return this.recording; }
   /**
@@ -141,10 +128,10 @@ export class World {
     const c = this.gl.domElement, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight, d = Math.min(devicePixelRatio || 1, 2), pr = d * this.resScale;
     this.gl.setPixelRatio(1);
     let W = Math.max(320, Math.round(w * pr)), H = Math.max(180, Math.round(h * pr));
-    // Capture a bounded 640×360 image even on a high-DPI display. The player's resScale remains
-    // untouched and is used again as soon as recording ends.
+    // Capture a bounded roughly-240p image even on a high-DPI display. The player's quality preset,
+    // post-processing and resScale remain untouched and are used again as soon as recording ends.
     if (this.recording) {
-      const cap = Math.min(1, 640 / W, 360 / H);
+      const cap = Math.min(1, CLIP_MAX_WIDTH / W, CLIP_MAX_HEIGHT / H);
       W = Math.max(2, Math.round(W * cap)); H = Math.max(2, Math.round(H * cap));
     }
     if (this.post.rt && this.post.w === W && this.post.h === H && this.post.rt.samples === this.post.samples) return;
