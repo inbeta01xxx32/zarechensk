@@ -1,16 +1,27 @@
 # Recorded audio and asset provenance
 
-All runtime assets are local. No runtime service is called. Audio was decoded from local MP3 data and mastered into mono 44.1 kHz MP3s. Synthetic processing (filtering, mixing, reverberation, sub-bass and loop crossfades) is layered over the recordings; the underlying reports are real field recordings.
+All runtime assets are local. No runtime service is called. The older processed audio files were decoded from local MP3 data and mastered into mono 44.1 kHz MP3s. The project-supplied `gunsounds/` takes are bundled unchanged, including stereo MP3 and WAV; playback gain, distance filtering and reverb are applied by the mixer. Synthetic processing (filtering, mixing, reverberation, sub-bass and loop crossfades) is layered over the older recordings; the underlying reports are real field recordings.
+
+## Project-supplied gunshot recordings
+
+These files are used directly and unchanged from the repository's `gunsounds/` folder: https://github.com/inbeta01xxx32/zarechensk/tree/main/gunsounds. The supplied README does not state a separate author or licence, so no additional licence is inferred here.
+
+- **AKM and AK-74M:** `akm_outdoors.mp3` outdoors and `akm_indoor.wav` indoors. Both weapon definitions share the `ak` sound family, as requested; `akm_auto4shots.mp3` is used for distant rifle-burst ambience.
+- **PKM:** `pkm_single.mp3` for each round and `pkm_auto.mp3` for distant machine-gun-burst ambience.
+- **SVD Dragunov:** `svd_fire.mp3`.
+- **PM Makarov:** `makarov_fire.mp3`.
+
+The mixer applies per-shot gain, distance delay/air absorption and indoor or outdoor reverb. No matching Mosin or RPG recording is present in `gunsounds/`; those families retain the separately documented recordings below.
 
 ## Recorded firearm reports — CC0 1.0
 
-The current build uses the lossless single-take cuts in **Sidekick Sounds** (https://github.com/blkpanfa/sidekick-sounds), whose manifest identifies the original **Free Firearm Sound Library** recordings by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (https://opengameart.org/content/the-free-firearm-sound-library). The takes were trimmed at their onsets, filtered, levelled and encoded locally as mono 44.1 kHz MP3s. Far layers are filtered versions of those same takes.
+The legacy processed single-take cuts in **Sidekick Sounds** (https://github.com/blkpanfa/sidekick-sounds) remain in the bundle for families without supplied replacements and for direct effects. Their manifest identifies the original **Free Firearm Sound Library** recordings by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (https://opengameart.org/content/the-free-firearm-sound-library). The takes were trimmed at their onsets, filtered, levelled and encoded locally as mono 44.1 kHz MP3s. Far layers are filtered versions of those same takes. The project-supplied takes above are separate from this CC0 statement.
 
-- **AKM / AK-74M:** AK-47 near and mid takes (`ak-47-near-shot1–4`, `ak-47-mid-shot1–2`). The AK-74M uses the AK-47 recording as a disclosed stand-in; no exact AK-74M recording is claimed.
-- **PKM:** PPSh-41 near/mid takes (`ppsh-near-shot1–3`, `ppsh-mid-shot1`), with a lower mixer pitch for weight. This is a stand-in, not a PKM recording.
-- **SVD Dragunov:** Tikka T3 near/mid takes (`tikka-near-shot1–2`, `tikka-mid-shot1`), a disclosed bolt-action stand-in.
+- **Legacy AKM / AK-74M takes:** AK-47 near and mid takes (`ak-47-near-shot1–4`, `ak-47-mid-shot1–2`). The current supplied AKM path uses the project recordings above; no exact AK-74M recording is claimed.
+- **Legacy PKM takes:** PPSh-41 near/mid takes (`ppsh-near-shot1–3`, `ppsh-mid-shot1`), retained in the asset bundle. This is a stand-in, not a PKM recording.
+- **Legacy/direct SVD takes:** Tikka T3 near/mid takes (`tikka-near-shot1–2`, `tikka-mid-shot1`), a disclosed bolt-action stand-in.
 - **Mosin M91/30:** Mosin-Nagant near/mid takes (`mosin-nagant-near-shot1–3`, `mosin-nagant-mid-shot1`).
-- **PM Makarov:** Walther PPQ 9 mm near/mid takes (`walther-ppq-near-shot1–3`, `walther-ppq-mid-shot1`), a disclosed stand-in.
+- **Legacy PM Makarov takes:** Walther PPQ 9 mm near/mid takes (`walther-ppq-near-shot1–3`, `walther-ppq-mid-shot1`), a disclosed stand-in retained in the asset bundle.
 - **RPG-7V2:** Atlesque's CC0 processed `shot-rpg-1` and `shot-rpg-2` (https://github.com/atlesque/mbp-scrum-city). Those files combine a Mossberg 190 report from the Free Firearm Sound Library above, `boost_0.mp3` by **ezduzziteh** (https://opengameart.org/content/boost-or-launch-or-thruster-sound-effect), and `missile.wav` by **mikeask** (https://opengameart.org/content/missile-sound). They are not represented as an actual RPG-7 firing recording; the processing chain is documented by Atlesque.
 
 ## Recorded explosions — CC0 1.0
@@ -57,7 +68,7 @@ The following assets are redistributed with their original attribution and licen
 
 Source: https://github.com/civ-clone/models-realistic-cc0 — `models/bomber.glb`, dedicated to the public domain under CC0 1.0. Author **dom111 / civ.one**. The repository and embedded GLB metadata state that this model was AI-generated in Meshy on a paid plan and dedicated to the public domain. It is used as the realistic four-engine strategic bomber, scaled and reoriented for gameplay. No national insignia or real-unit endorsement is implied.
 
-The Shahed-like fixed-wing drone is an original procedural gameplay approximation in `src/game/models.ts` (delta wing, fuselage, wingtip rudders and pusher propeller), not an exact Shahed-136 CAD asset and not the civ flying-wing mesh.
+The Shahed-like fixed-wing drone is an original procedural gameplay approximation in `src/game/models.ts` (delta wing, fuselage, wingtip rudders and an animated two-blade pusher propeller), not an exact Shahed-136 CAD asset and not the civ flying-wing mesh.
 
 ### CC BY 4.0 — Aegis Protocol collection
 

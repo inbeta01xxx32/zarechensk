@@ -11,7 +11,7 @@ export type GunId = 'ak' | 'ak74' | 'pkm' | 'svd' | 'mosin' | 'pm' | 'rpg';
 /** Inventory order (keys 1-7). */
 export const ARSENAL: GunId[] = ['ak', 'ak74', 'pkm', 'svd', 'mosin', 'pm', 'rpg'];
 export interface GunDef { id: GunId; name: string; cal: string; rpm: number; v0: number; k: number; dmg: number; mag: number; spare: number; reload: number; auto: boolean; spread: number; kick: number; kickX: number; snd: GunSound; zoom: number; tracer: number; weight: number; scope: boolean }
-/** Muzzle velocities and drag fitted to published data for each cartridge. */
+/** Muzzle velocities and drag fitted to published data for each cartridge. AKM and AK-74M intentionally share the `ak` family so both use the supplied AKM recordings. */
 export const GUN: Record<GunId, GunDef> = {
   ak: { id: 'ak', name: 'AKM', cal: '7.62×39', rpm: 600, v0: 715, k: 0.00115, dmg: 43, mag: 30, spare: 7, reload: 2.7, auto: true, spread: 0.9, kick: 1.05, kickX: 0.42, snd: 'ak', zoom: 1.35, tracer: 5, weight: 1, scope: false },
   ak74: { id: 'ak74', name: 'AK-74M', cal: '5.45×39', rpm: 650, v0: 900, k: 0.00095, dmg: 36, mag: 30, spare: 7, reload: 2.5, auto: true, spread: 0.72, kick: 0.78, kickX: 0.34, snd: 'ak', zoom: 1.35, tracer: 5, weight: 0.95, scope: false },

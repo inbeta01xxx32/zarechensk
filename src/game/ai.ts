@@ -115,7 +115,7 @@ export class Soldier implements Target {
         this.mag--; if (this.mag <= 0) { this.mag = def.mag; this.reload = def.reload * 1.2; }
         // half-strength rounds into the area, tracer every third: volume of fire, not accuracy
         this.supT += 1; this.g.bul.fire(m, aim, def.v0, def.k, def.dmg * 0.5, this.f, this, this.supT % 3 === 0);
-        if (this.dist < 500) this.g.w.fx.muzzle(m, aim, 1); this.g.audio.gun(def.snd, m); this.g.noise(m, 120, this.f, this);
+        if (this.dist < 500) this.g.w.fx.muzzle(m, aim, 1); this.g.audio.gun(def.snd, m, false, g.w.phys.ceiling(m.x, m.z, m.y + 0.2) < m.y + 3); this.g.noise(m, 120, this.f, this);
       }
       return;
     }
@@ -192,7 +192,7 @@ export class Soldier implements Target {
   }
   private shoot(tp: THREE.Vector3, d: number, vis: boolean) {
     const g = this.g, def = GUN[this.gun]; const m = C.copy(this.rig.muzzle).applyMatrix4(this.rig.mesh.matrix); if (m.distanceToSquared(this.pos) > 9) this.eye(m); const t = this.target!; const mvp = Math.hypot(t.vel.x, t.vel.z); let s = (g.aiErr * (this.f === 0 ? 1.0 : 1)) * (this.armL ? 2.2 : 1) * this.skill * (0.0052 + 0.0022 * Math.min(4, this.burst) * (this.gun === 'svd' ? 0 : 1)) * (1 + this.supp * 1.9) * (1 + mvp * 0.17) * (vis ? 1 : 2.4) * (this.prone > 0.5 ? 0.75 : 1) * (g.night ? 1.4 : 1); if (t.kind === 'air') s *= 4.6 + d * 0.02; if (t.kind === 'me') s *= g.player.hitGrace(d);
-    const dir = D.copy(tp).sub(m).normalize(); dir.x += gauss() * s; dir.y += gauss() * s * 0.8; dir.z += gauss() * s; dir.normalize(); this.mag--; if (this.mag <= 0) { this.mag = def.mag; this.reload = def.reload * 1.15; this.burst = 0; } const tr = def.tracer > 0 && this.mag % def.tracer === 0; g.bul.fire(m, dir, def.v0 * rand(0.985, 1.015), def.k, def.dmg * (t.kind === 'me' ? g.dmgK : 1), this.f, this, tr); if (this.dist < 500) g.w.fx.muzzle(m, dir, this.gun === 'pkm' ? 1.25 : 1); g.audio.gun(def.snd, m); g.noise(m, 170, this.f, this); this.flinch = Math.max(this.flinch, 0.06);
+    const dir = D.copy(tp).sub(m).normalize(); dir.x += gauss() * s; dir.y += gauss() * s * 0.8; dir.z += gauss() * s; dir.normalize(); this.mag--; if (this.mag <= 0) { this.mag = def.mag; this.reload = def.reload * 1.15; this.burst = 0; } const tr = def.tracer > 0 && this.mag % def.tracer === 0; g.bul.fire(m, dir, def.v0 * rand(0.985, 1.015), def.k, def.dmg * (t.kind === 'me' ? g.dmgK : 1), this.f, this, tr); if (this.dist < 500) g.w.fx.muzzle(m, dir, this.gun === 'pkm' ? 1.25 : 1); g.audio.gun(def.snd, m, false, g.w.phys.ceiling(m.x, m.z, m.y + 0.2) < m.y + 3); g.noise(m, 170, this.f, this); this.flinch = Math.max(this.flinch, 0.06);
   }
   private shootRocket(tp: THREE.Vector3, d: number) { const g = this.g; const m = C.copy(this.rig.muzzle).applyMatrix4(this.rig.mesh.matrix); const dir = D.copy(tp).sub(m).normalize(); const s = 0.011 * this.skill * g.aiErr; dir.x += gauss() * s; dir.y += gauss() * s * 0.6 + d * 0.00003; dir.z += gauss() * s; dir.normalize(); g.projs.add('rocket', m, dir.multiplyScalar(118), this.f, this, 5); g.audio.play('launch', { pos: m, gain: 1.1, ref: 18, wet: 0.4 }); g.w.fx.muzzle(m, dir.clone().normalize(), 1.6); g.backblast(m, dir); }
 
