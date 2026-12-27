@@ -12,8 +12,8 @@ import { Struct, type StructKind } from './destruction';
 import { Ragdoll, Rig } from './rig';
 import { View } from './post';
 import { U } from './fx';
-import { poi, POIS, ROADS } from './land';
-import { clamp, gauss, lerp, pick, rand, smooth, V } from './util';
+import { poi, POIS, ROADS, WATER } from './land';
+import { clamp, gauss, lerp, pick, rand, rng, smooth, V } from './util';
 import { Mission, MISSIONS, type Spawn } from './missions';
 import { recordRun, type Career, type RunStats } from './career';
 import { scenarioById } from './scenarios';
@@ -68,10 +68,15 @@ class Input {
 }
 export interface Corpse { rig: Rig; rag: Ragdoll; f: 0 | 1; gun: string; looted: boolean }
 export interface Device extends Target { tag: string; dev: 'jammer' | 'radar'; group: THREE.Group; deadT: number }
-export interface Settings { sens: number; fov: number; volume: number; quality: Quality; /** Let the renderer pick (and keep re-picking) the preset from measured frame cost. */ qualityAuto?: boolean; bob: number; dynRes: boolean; res: number; bright?: number }
+export interface Settings { sens: number; fov: number; volume: number; quality: Quality; bob: number; res: number; bright?: number }
 export type CmdMode = 'attack' | 'defend' | 'suppress' | 'flank' | 'smoke' | 'mount' | 'dismount' | 'drive';
 
 export interface GameConfig { mode: 'campaign' | 'sandbox'; mission?: string; checkpoint?: number; sky: 'overcast' | 'day' | 'dusk' | 'night' | 'mist'; weather: 'clear' | 'rain' | 'snow' | 'fog'; winter: boolean; infinite: boolean; bottomless: boolean; difficulty: number; allies: number; enemies: number; seed: number; /** sandbox scenario id (see scenarios.ts) */ scenario?: string; /** let the sky and the weather move during the battle */ dayCycle?: boolean }
+
+interface SpawnArea { x: number; z: number; r?: number }
+interface TrenchPoint { x: number; z: number; nx: number; nz: number }
+interface SandboxDeployment { start: THREE.Vector3; destination: THREE.Vector3; yaw: number }
+interface TransportCutscene { ural: Vehicle; start: THREE.Vector3; end: THREE.Vector3; playerEnd: THREE.Vector3; elapsed: number; duration: number }
 
 /** A tactical warhead: predicted ring shown on the map, and the rings of effect inside it. Never rationed. */
 export const NUKE = { r: 420, kill: 190, hot: 300, inj: 560, cd: 0 };
@@ -101,6 +106,7 @@ export class Game {
   loadout: Loadout = readLoadout();
   time = 0; running = false; paused = false; dead = false; victory = false; piloting: Drone | null = null; missilePilot: Missile | null = null; availableDrones: DroneKind[] = ['fpv', 'fiber', 'recon', 'bomber', 'shahed']; infinite = true; bottomless = false; god = false; noclip = false; aiErr = 1; dmgK = 1; sight = 330; night = false; sens = 1; fov = 78; bobK = 1; checkpoint = 0; stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, taken: 0, dronesLost: 0, start: 0 }; debrief: { run: RunStats; beats: string[]; career: Career } | null = null; skyRing: GameConfig['sky'][] = []; private skyT = 0; private weatherT = 0; private exFade: { from: number; to: number; k: number } | null = null;
   private shared: ({ p: THREE.Vector3; t: number } | null)[] = [null, null]; private smokes: { p: THREE.Vector3; t: number; k: number }[] = []; private fires: { p: THREE.Vector3; t: number; s: number }[] = [];
+  private sandboxRnd: () => number = Math.random; private sandboxDeployment: SandboxDeployment | null = null; transport: TransportCutscene | null = null;
   // ── strategic strike
   nukeArm = false; nukePoint: THREE.Vector3 | null = null; nukeT = -1; nukeCd = 0; nukeFlash = 0; panic = 0; strikeMode: StrikeMode = 'nuke'; strikes: Missile[] = []; bombers: Bomber[] = []; shot = 0; private nukeBeep = 0; private warBed = 1; private nukeCloud: { p: THREE.Vector3; t: number } | null = null; private nukeColT = 0;
   marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; /** the last forty transmissions, newest last: the radio log panel reads this */ radioLog: { text: string; kind: string; at: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number; at: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
@@ -113,7 +119,7 @@ export class Game {
     const kick = () => { if (!this.paused) this.audio.kick(); }; addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('touchstart', kick, { passive: true });
   }
   // partial objects are legal: sandbox tools and the harness change one knob at a time
-  settings(s: Partial<Settings>) { if (s.sens != null) this.sens = s.sens; if (s.fov != null) this.fov = s.fov; if (s.bob != null) this.bobK = s.bob; if (s.volume != null) this.audio.setVolume(s.volume); if (s.qualityAuto) this.w.setQuality(this.w.auto, true); else if (s.quality) this.w.setQuality(s.quality); if (s.dynRes != null) this.w.dynRes = s.dynRes; this.w.setRes(s.res ?? 1); this.w.setExposure(s.bright ?? 1); this.w.holdRes(5); }
+  settings(s: Partial<Settings>) { if (s.sens != null) this.sens = s.sens; if (s.fov != null) this.fov = s.fov; if (s.bob != null) this.bobK = s.bob; if (s.volume != null) this.audio.setVolume(s.volume); if (s.quality) this.w.setQuality(s.quality); if (s.res != null) this.w.setRes(s.res); this.w.setExposure(s.bright ?? 1); }
   async initAudio(progress: (f: number) => void) { await this.audio.init(progress); this.audio.bed('amb_wind', 0.25); this.audio.bed('amb_battle', 0.1); }
   /**
    * Decode the recorded audio while the player is still looking at the loading screen.
@@ -129,16 +135,22 @@ export class Game {
   start(cfg: GameConfig) {
     this.audio.kick(); this.resetWorld(); clearTimeout(this.endT); this.endT = undefined; this.deathT = 0; this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, taken: 0, dronesLost: 0, start: performance.now() }; this.debrief = null; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
     if (cfg.mode === 'campaign') { const d = MISSIONS.find(m => m.id === cfg.mission) ?? MISSIONS[0]; this.availableDrones = d.drones; if (!this.availableDrones.includes(this.droneCfg.airframe)) this.droneCfg.airframe = this.availableDrones[0]; this.mission = new Mission(this, d, this.checkpoint); this.player.place(d.start[0], d.start[1], d.yaw); for (const s of d.spawn) this.spawn(s); for (let i = 0; i < this.checkpoint; i++) for (const s of d.phases[i].spawns ?? []) this.spawn(s); this.mission.start(); }
-    else { this.mission = null; this.availableDrones = ['fpv', 'fiber', 'recon', 'bomber', 'shahed']; const p = poi('west'); this.player.place(p.x - 25, p.z - 80, -1.57); this.startSandbox(); }
+    else {
+      this.mission = null; this.availableDrones = ['fpv', 'fiber', 'recon', 'bomber', 'shahed'];
+      this.refreshSandboxRng(); this.sandboxDeployment = this.randomSandboxDeployment();
+      const d = this.sandboxDeployment; this.player.place(d.start.x, d.start.z, d.yaw); this.startSandbox();
+    }
     // a living sky: the light crosses the district and the weather turns while the fight goes on
     this.skyRing = []; this.exFade = null;
     if (cfg.dayCycle) { const ring: GameConfig['sky'][] = ['mist', 'overcast', 'day', 'dusk', 'night']; const i = Math.max(0, ring.indexOf(cfg.sky)); this.skyRing = [...ring.slice(i), ...ring.slice(0, i)]; this.skyT = 150; this.weatherT = rand(80, 140); }
     // a scenario is a battle configuration plus a scripted opening: the same spawns arrive from a link
     const sc = scenarioById(cfg.scenario);
     if (sc && cfg.mode === 'sandbox') { for (const c of sc.spawns) this.sandbox(c); this.msg(`SCENARIO · ${sc.name.toUpperCase()} — ${sc.blurb}`, 'radio', 9); }
-    this.buildCover(); this.makeMap(); this.running = true; this.paused = false; this.last = performance.now(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.frame); this.msg(cfg.mode === 'sandbox' ? 'FREE BATTLE · 16 km² · F6 sandbox tools · M map (click to redeploy)' : 'Mission started', 'info', 7);
+    if (cfg.mode === 'sandbox' && !this.transport) this.beginSandboxTransport(this.sandboxDeployment?.destination);
+    this.buildCover(); this.makeMap(); this.running = true; this.paused = false; this.last = performance.now(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.frame); this.msg(cfg.mode === 'sandbox' ? 'FREE BATTLE · 16 km² · F6 sandbox tools · M map (Shift-click to redeploy)' : 'Mission started', 'info', 7);
   }
   resetWorld() {
+    if (this.transport) this.cancelTransport();
     for (const s of this.soldiers) s.remove(); this.soldiers = []; for (const v of this.vehicles) v.remove(); this.vehicles = []; for (const d of [...this.drones]) d.remove(); this.drones = []; for (const d of this.devices) this.w.scene.remove(d.group); this.devices = [];
     for (const r of this.rags) { this.w.scene.remove(r.rig.mesh, r.rig.gun); r.rig.skel.dispose(); } this.rags = []; for (const s of this.structs) s.remove(); this.structs = []; this.shrap.length = 0; this.bul.clear(); this.projs.clear(); this.marks = []; this.artyQueue = []; this.smokes = []; this.fires = []; this.piloting = null; this.missilePilot = null; this.coverGrid.clear(); this.shared = [null, null]; this.audio.stopAll(); this.supplyGroup.clear(); this.supply = []; this.missionSpawned.clear(); this.playerBody = null; this.deathT = 0; this.w.fx.resetDecals();
     // a fresh battle starts with a safed warhead and a clear screen
@@ -244,8 +256,8 @@ export class Game {
   }
 
   // ───────────────────────────── damage and effects
-  explode(p: THREE.Vector3, size: number, _f: 0 | 1, who: Target | null, noFx = false) {
-    const ground = p.y - this.w.land.h(p.x, p.z) < 1.4; const crater = ground && size >= 0.5; if (!noFx) { this.w.fx.blast(p, size, ground); this.audio.explosion(p, size); }
+  explode(p: THREE.Vector3, size: number, _f: 0 | 1, who: Target | null, noFx = false, grenade = false) {
+    const ground = p.y - this.w.land.h(p.x, p.z) < 1.4; const crater = ground && size >= 0.5; if (!noFx) { this.w.fx.blast(p, size, ground); this.audio.explosion(p, size, grenade); }
     // Lethal radius must keep growing with the charge: the old curve flattened (and even shrank) above
     // size 3, so a 100 kg bomb killed less ground than a hand grenade.
     const kill = 2.6 * Math.pow(size, 0.85), inj = kill * 3.1, shrap = kill * 4.5; if (crater) { const r = clamp(1.15 * Math.pow(size, 0.62), 0.6, 6.2); this.w.land.addCrater(p.x, p.z, r, r * 0.34); this.w.terrain.stamp(p.x, p.z, r * 1.8); this.w.flora.dirty = true; }
@@ -628,22 +640,155 @@ export class Game {
   }
 
   // ───────────────────────────── sandbox
+  /** A fresh seed makes each deployment different without changing the scenario's configured seed. */
+  private refreshSandboxRng() { const fresh = (Math.random() * 0xffffffff) >>> 0; this.sandboxRnd = rng((fresh ^ (this.cfg?.seed ?? 1)) >>> 0); }
+
+  /** Sample the centre of a generated trench segment, optionally near a map area. */
+  private trenchPoint(rnd: () => number, near?: SpawnArea, avoid?: THREE.Vector3, minDistance = 0): TrenchPoint | null {
+    const land = this.w.land, segments = land.trenches; if (!segments.length) return null;
+    const pool = near ? segments.filter(s => {
+      const r = near.r ?? 180, x0 = Math.min(s[0], s[2]) - r, x1 = Math.max(s[0], s[2]) + r, z0 = Math.min(s[1], s[3]) - r, z1 = Math.max(s[1], s[3]) + r;
+      return near.x >= x0 && near.x <= x1 && near.z >= z0 && near.z <= z1;
+    }) : segments;
+    const candidates = pool.length ? pool : segments;
+    const pointAt = (s: [number, number, number, number], t: number): TrenchPoint | null => {
+      const dx = s[2] - s[0], dz = s[3] - s[1], len = Math.hypot(dx, dz); if (len < 2) return null;
+      const x = s[0] + dx * t, z = s[1] + dz * t;
+      if (avoid && Math.hypot(x - avoid.x, z - avoid.z) < minDistance) return null;
+      if (land.baseAt(x, z) <= WATER + 0.2 || !land.inTrench(x, z)) return null;
+      return { x, z, nx: -dz / len, nz: dx / len };
+    };
+    for (let i = 0; i < 64; i++) { const s = candidates[Math.floor(rnd() * candidates.length)], p = pointAt(s, 0.06 + rnd() * 0.88); if (p) return p; }
+    // Random samples can miss a short valid section. Walk every segment at several points before
+    // declaring the terrain unsuitable; never substitute a point merely near a trench.
+    for (const segmentPool of [candidates, segments]) {
+      for (const s of segmentPool) for (let j = 1; j < 10; j++) { const p = pointAt(s, j / 10); if (p) return p; }
+    }
+    return null;
+  }
+
+  private randomSandboxDeployment(): SandboxDeployment {
+    const rnd = this.sandboxRnd, a = this.trenchPoint(rnd);
+    const b = this.trenchPoint(rnd, undefined, a ? V(a.x, 0, a.z) : undefined, 90) ?? this.trenchPoint(rnd);
+    let start: THREE.Vector3, destination: THREE.Vector3;
+    if (a && b) { start = V(a.x + a.nx * 7, 0, a.z + a.nz * 7); destination = V(b.x, 0, b.z); }
+    else {
+      const p = POIS[Math.floor(rnd() * POIS.length)], q = POIS[Math.floor(rnd() * POIS.length)];
+      start = this.groundNear(V(p.x, 0, p.z), rnd, p.r); destination = this.groundNear(V(q.x, 0, q.z), rnd, q.r);
+    }
+    return { start, destination, yaw: Math.atan2(-(destination.x - start.x), -(destination.z - start.z)) };
+  }
+
+  /** A dry, non-trench point around a deployment, used for vehicles and other sandbox props. */
+  private groundNear(center: THREE.Vector3, rnd: () => number, radius = 70): THREE.Vector3 {
+    const land = this.w.land;
+    for (let i = 0; i < 40; i++) {
+      const a = rnd() * Math.PI * 2, d = 12 + rnd() * radius, x = clamp(center.x + Math.cos(a) * d, -2000, 2000), z = clamp(center.z + Math.sin(a) * d, -2000, 2000);
+      if (land.baseAt(x, z) <= WATER || land.inTrench(x, z)) continue;
+      return V(x, land.h(x, z), z);
+    }
+    const x = clamp(center.x + 20, -2000, 2000), z = clamp(center.z + 20, -2000, 2000); return V(x, land.h(x, z), z);
+  }
+
+  /** Both factions use the same trench sampler; no radial or merely-nearby spawn fallback in normal play. */
+  private spawnSandboxInfantry(f: 0 | 1, role: Role, near?: SpawnArea): Soldier | null {
+    const p = this.trenchPoint(this.sandboxRnd, near) ?? this.trenchPoint(this.sandboxRnd);
+    if (!p) { console.warn('[sandbox] no dry trench point available; infantry spawn skipped'); return null; }
+    return this.addSoldier(V(p.x, 0, p.z), f, role);
+  }
+
   private startSandbox() {
-    const c = this.cfg; const rnd = (() => { let s = c.seed || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; })();
-    const zones = [poi('west'), poi('east'), poi('most'), poi('sosnovka'), poi('zarechensk')]; for (const z of zones) {
-      for (let f = 0 as 0 | 1; f <= 1; f = (f + 1) as 0 | 1) { const n = Math.round((f ? c.enemies : c.allies) / zones.length); for (let i = 0; i < n; i++) { const a = rnd() * 6.28, d = rnd() * z.r * 0.7; const p = V(z.x + Math.cos(a) * d + (f ? 40 : -40), 0, z.z + Math.sin(a) * d); const role: Role = i % 7 === 0 ? 'mg' : i % 9 === 0 ? 'dmr' : i % 11 === 0 ? 'at' : 'rifle'; const s = this.addSoldier(p, f, role); const target = zones[(zones.indexOf(z) + 1) % zones.length]; s.order = { kind: 'attack', p: V(target.x, 0, target.z), r: 35 }; } }
+    const c = this.cfg, rnd = this.sandboxRnd, zones = [poi('west'), poi('east'), poi('most'), poi('sosnovka'), poi('zarechensk')];
+    for (let f = 0 as 0 | 1; f <= 1; f = (f + 1) as 0 | 1) {
+      const count = f ? c.enemies : c.allies;
+      for (let i = 0; i < count; i++) {
+        const z = zones[i % zones.length], role: Role = i % 7 === 0 ? 'mg' : i % 9 === 0 ? 'dmr' : i % 11 === 0 ? 'at' : 'rifle';
+        const s = this.spawnSandboxInfantry(f, role, z), target = zones[(zones.indexOf(z) + 1) % zones.length];
+        if (s) s.order = { kind: 'attack', p: V(target.x, 0, target.z), r: 35 };
+      }
     }
     const playerTeam = this.soldiers.filter(s => s.f === 0 && s.pos.distanceTo(this.player.pos) < 180).slice(0, 4); for (const s of playerTeam) s.order = { kind: 'follow', who: this.player, r: 9 };
-    for (const [i, t] of (['tank', 'bmp', 'uaz', 'truck'] as VehKind[]).entries()) { const f = (i % 2) as 0 | 1; const v = this.addVehicle(t, V(-390 + i * 65, 0, -70 - i * 22), -1.57, f); if (i < 2) { v.order = { p: V(f ? -420 : -150, 0, -60), r: 20 }; v.path = this.route(v.pos, v.order.p); } else v.driver = null; }
-    this.addVehicle('uaz', this.player.pos.clone().add(V(5, 0, 5)), 0, 0).driver = null; this.addVehicle('tank', this.player.pos.clone().add(V(10, 0, 12)), -1.57, 0).driver = null;
-    for (let i = 0; i < 3; i++) { const d = new Drone(this, i === 2 ? 'bomber' : 'fpv', V(-100 + i * 100, 45, -100 + i * 180), 0, 1, true); this.drones.push(d); }
-    // prop buildings sit well outside the spawn so nothing looms over the player on landing
-    for (const [dx, dz, k] of [[150, 26, 'barn'], [38, -138, 'house'], [-126, 164, 'tower']] as const) { const q = this.player.pos.clone().add(V(dx, 0, dz)); this.addStruct(k, q.x, q.z, this.player.yaw); }
+    const base = this.sandboxDeployment?.start ?? this.player.pos;
+    for (const [i, t] of (['tank', 'bmp', 'uaz', 'truck'] as VehKind[]).entries()) {
+      const f = (i % 2) as 0 | 1, v = this.addVehicle(t, this.groundNear(base, rnd, 100), rnd() * Math.PI * 2, f);
+      if (i < 2) { const target = zones[(i + 1) % zones.length]; v.order = { p: V(target.x, 0, target.z), r: 20 }; v.path = this.route(v.pos, v.order.p); } else v.driver = null;
+    }
+    this.addVehicle('uaz', this.groundNear(base, rnd, 35), rnd() * Math.PI * 2, 0).driver = null;
+    this.addVehicle('tank', this.groundNear(base, rnd, 50), rnd() * Math.PI * 2, 0).driver = null;
+    for (let i = 0; i < 3; i++) { const p = this.groundNear(base, rnd, 180), d = new Drone(this, i === 2 ? 'bomber' : 'fpv', V(p.x, 45, p.z), rnd() * Math.PI * 2, 1, true); this.drones.push(d); }
+    // Props follow the randomized deployment instead of anchoring the battle to West Trench Line.
+    for (const [dx, dz, k] of [[150, 26, 'barn'], [38, -138, 'house'], [-126, 164, 'tower']] as const) { const q = base.clone().add(V(dx, 0, dz)); this.addStruct(k, q.x, q.z, this.player.yaw); }
     this.msg('Free battle is live across the trench line. All systems unlocked.', 'info', 5);
   }
+  /** Keep the transport hull on dry ground and out of the trench it is delivering the player to. */
+  private vehiclePoint(p: THREE.Vector3, toward: THREE.Vector3, forceOffset = false): THREE.Vector3 {
+    const land = this.w.land;
+    if (!forceOffset && !land.inTrench(p.x, p.z) && land.baseAt(p.x, p.z) > WATER) return p.clone();
+    const dx = toward.x - p.x, dz = toward.z - p.z, len = Math.hypot(dx, dz) || 1, nx = -dz / len, nz = dx / len;
+    for (const side of [1, -1]) {
+      const x = clamp(p.x + nx * 6 * side, -2000, 2000), z = clamp(p.z + nz * 6 * side, -2000, 2000);
+      if (land.baseAt(x, z) > WATER && !land.inTrench(x, z)) return V(x, 0, z);
+    }
+    return V(clamp(p.x + 6, -2000, 2000), 0, clamp(p.z + 6, -2000, 2000));
+  }
+
+  /** A short, non-interactive Ural-4320 ride used for every sandbox deployment and redeployment. */
+  private beginSandboxTransport(destination?: THREE.Vector3) {
+    if (this.cfg?.mode !== 'sandbox' || !this.player.alive) return;
+    if (this.transport) this.cancelTransport();
+    if (this.player.veh) this.player.exitVehicle();
+    let playerEnd = destination?.clone();
+    if (!playerEnd) { const p = this.trenchPoint(this.sandboxRnd); playerEnd = p ? V(p.x, 0, p.z) : this.player.pos.clone().add(V(rand(-80, 80), 0, rand(-80, 80))); }
+    playerEnd.y = this.w.land.h(playerEnd.x, playerEnd.z);
+    const start = this.vehiclePoint(this.player.pos, playerEnd), end = this.vehiclePoint(playerEnd, start, true);
+    if (start.distanceTo(end) < 8) {
+      const dx = end.x - start.x, dz = end.z - start.z, len = Math.hypot(dx, dz);
+      const a = len > 0.01 ? Math.atan2(-dx, -dz) : this.player.yaw;
+      end.set(clamp(end.x - Math.sin(a) * 12, -2000, 2000), 0, clamp(end.z - Math.cos(a) * 12, -2000, 2000));
+    }
+    const yaw = Math.atan2(-(end.x - start.x), -(end.z - start.z));
+    const ural = this.addVehicle('truck', start, yaw, 0); start.copy(ural.pos);
+    ural.driver = null; ural.order = null; ural.path = []; ural.taxi = false; ural.speed = 0;
+    this.player.enterVehicle(ural); this.player.pos.copy(ural.pos); this.player.pos.y += 0.4; this.player.yaw = yaw; this.player.pitch = -0.08;
+    this.transport = { ural, start: start.clone(), end: end.clone(), playerEnd, elapsed: 0, duration: 7 };
+    this.nvg = false; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0;
+    this.w.cam.fov = 55; this.w.cam.updateProjectionMatrix();
+    this.msg('URAL-4320 · TRANSPORTING TO THE BATTLEFIELD', 'radio', 7);
+  }
+
+  private updateTransport(dt: number) {
+    const c = this.transport; if (!c) return;
+    c.elapsed += dt; const k = clamp(c.elapsed / c.duration, 0, 1), e = k * k * (3 - 2 * k);
+    const p = c.start.clone().lerp(c.end, e); p.y = this.w.phys.floor(p.x, p.z, Math.max(p.y, c.start.y) + 2, 1.5);
+    const yaw = Math.atan2(-(c.end.x - c.start.x), -(c.end.z - c.start.z));
+    c.ural.pos.copy(p); c.ural.yaw = yaw; c.ural.speed = c.start.distanceTo(c.end) / c.duration * (1 - Math.abs(2 * k - 1)); c.ural.settle(1); c.ural.root.updateMatrixWorld(true);
+    this.player.pos.copy(p); this.player.pos.y += 0.4; this.player.yaw = yaw; this.player.vel.set(0, 0, 0);
+    const forward = V(-Math.sin(yaw), 0, -Math.cos(yaw)), side = V(Math.cos(yaw), 0, -Math.sin(yaw));
+    const cam = p.clone().addScaledVector(forward, -11).addScaledVector(side, 4.5); cam.y = p.y + 4.8;
+    cam.y = Math.max(cam.y, this.w.land.h(cam.x, cam.z) + 1.1); this.w.cam.position.copy(cam);
+    const look = p.clone().addScaledVector(forward, 4); look.y += 1.4; this.w.cam.lookAt(look);
+    this.w.cam.fov = 55; this.w.cam.updateProjectionMatrix();
+    if (k >= 1) this.finishTransport();
+  }
+
+  private finishTransport() {
+    const c = this.transport; if (!c) return; this.transport = null;
+    const v = c.ural; v.speed = 0; v.thr = 0; v.steer = 0; v.order = null; v.path = []; v.taxi = false;
+    if (this.player.veh === v) this.player.exitVehicle(); v.driver = null;
+    this.player.place(c.playerEnd.x, c.playerEnd.z, v.yaw); this.player.grounded = true; this.player.vm.root.visible = true;
+    this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix();
+    this.msg('URAL-4320 · BATTLEFIELD REACHED', 'info', 4);
+  }
+
+  private cancelTransport() {
+    const c = this.transport; if (!c) return; this.transport = null;
+    if (this.player.veh === c.ural) { this.player.veh = null; c.ural.driver = null; this.player.vm.root.visible = true; }
+    c.ural.speed = 0; c.ural.thr = 0; c.ural.steer = 0; c.ural.order = null; c.ural.path = []; c.ural.taxi = false;
+  }
+
   sandbox(cmd: string) {
     const p = this.player.pos, f = V(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw)), at = p.clone().addScaledVector(f, 22); const flat = V(at.x, 0, at.z);
-    if (cmd === 'allies' || cmd === 'enemies') { const team = cmd === 'allies' ? 0 : 1; for (let i = 0; i < 5; i++) { const s = this.addSoldier(flat.clone().add(V(gauss() * 3, 0, gauss() * 3)), team, i === 0 ? 'mg' : 'rifle'); s.order = team === 0 ? { kind: 'follow', who: this.player, r: 8 } : { kind: 'attack', p: p.clone(), r: 12 }; } }
+    if (cmd === 'allies' || cmd === 'enemies') { const team = cmd === 'allies' ? 0 : 1; for (let i = 0; i < 5; i++) { const s = this.spawnSandboxInfantry(team, i === 0 ? 'mg' : 'rifle'); if (s) s.order = team === 0 ? { kind: 'follow', who: this.player, r: 8 } : { kind: 'attack', p: p.clone(), r: 12 }; } }
     else if (['tank', 'bmp', 'uaz', 'truck', 'humvee'].includes(cmd)) {
       // spawn it within reach (the interact radius is 4.5 m), empty, and on your side so F puts you in it
       const near = V(p.x + f.x * 5.2, 0, p.z + f.z * 5.2), v = this.addVehicle(cmd as VehKind, near, this.player.yaw, 0);
@@ -662,7 +807,19 @@ export class Game {
     else if (cmd === 'tpwest') this.teleport(poi('west').x - 20, poi('west').z);
     else if (cmd === 'tptown') this.teleport(poi('zarechensk').x, poi('zarechensk').z + 100);
   }
-  teleport(x: number, z: number) { if (this.missilePilot) this.endMissilePilot(); if (this.piloting) this.exitDrone(); if (this.player.veh) this.player.exitVehicle(); this.player.place(x, z, this.player.yaw); this.msg('Redeployed to ' + this.gridRef(V(x, 0, z)), 'info'); }
+  teleport(x?: number, z?: number) {
+    const hasPoint = typeof x === 'number' && typeof z === 'number' && Number.isFinite(x) && Number.isFinite(z);
+    if (!hasPoint && this.cfg?.mode !== 'sandbox') return;
+    if (this.missilePilot) this.endMissilePilot(); if (this.piloting) this.exitDrone();
+    if (this.transport) this.cancelTransport(); if (this.player.veh) this.player.exitVehicle();
+    if (this.cfg?.mode === 'sandbox') {
+      this.refreshSandboxRng(); let destination: THREE.Vector3;
+      if (hasPoint) destination = V(x!, 0, z!);
+      else { const p = this.trenchPoint(this.sandboxRnd); destination = p ? V(p.x, 0, p.z) : this.player.pos.clone().add(V(rand(-150, 150), 0, rand(-150, 150))); }
+      this.beginSandboxTransport(destination); this.msg('Redeployed to ' + this.gridRef(destination), 'info'); return;
+    }
+    this.player.place(x!, z!, this.player.yaw); this.msg('Redeployed to ' + this.gridRef(V(x!, 0, z!)), 'info');
+  }
   /** Load the squad (or the selected man) into the nearest friendly hull, and drive it where you pointed. */
   orderMount(x: number, z: number) {
     const at = V(x, this.w.land.h(x, z), z);
@@ -710,6 +867,8 @@ export class Game {
   };
   private update(dt: number) {
     this.time += dt; const I = this.input; this.artyCd = Math.max(0, this.artyCd - dt); this.shakeV *= Math.exp(-dt * 7); this.hitT = Math.max(0, this.hitT - dt);
+    // The transport is a cinematic state, not a driveable vehicle: no player or AI input leaks in.
+    if (this.transport) { this.updateTransport(dt); this.audio.listen(this.w.cam, dt); this.input.flush(); this.tick++; return; }
     if (this.missilePilot) this.missilePilot.control(dt, I.mx, I.my, (I.down('KeyW') ? 1 : 0) - (I.down('KeyS') ? 1 : 0), (I.down('Space') ? 1 : 0) - (I.down('ControlLeft') || I.down('KeyC') ? 1 : 0), this.sens);
     // nuclear release: countdown, the flash bloom, the ceasefire, and the smoke column afterwards
     if (this.nukeT > 0) { this.nukeT -= dt; const sec = Math.ceil(this.nukeT); if (sec <= 10 && sec !== this.nukeBeep) { this.nukeBeep = sec; if (sec > 0) this.audio.play(sec % 2 ? 'synth_tick' : 'synth_tock', { bus: 'ui', gain: sec <= 3 ? 0.85 : 0.62 }); } if (this.nukeT <= 0) this.detonateNuke(); }
@@ -763,7 +922,7 @@ export class Game {
     const d = this.piloting!, I = this.input; const strike = d.type === 'fpv' || d.type === 'fiber'; const s = d.stick; const sens = 0.0021 * this.sens; s.mx = I.mx * sens; s.my = I.my * sens; s.x = (I.down('KeyD') ? 1 : 0) - (I.down('KeyA') ? 1 : 0); s.y = (I.down('Space') ? 1 : 0) - (I.down('ControlLeft') || I.down('KeyC') ? 1 : 0); s.z = (I.down('KeyW') ? 1 : 0) - (I.down('KeyS') ? 1 : 0); if (!strike) { s.x += 0; if (I.down('KeyQ')) d.yaw += dt * 1.1; if (I.down('KeyE')) d.yaw -= dt * 1.1; if (I.wheel) d.zoom = clamp(d.zoom * (I.wheel > 0 ? 0.82 : 1.22), 1, d.type === 'recon' ? 28 : 6); if (I.hit('Mouse2') || (I.rmb && !this.dropHeld)) { this.dropHeld = true; d.drop(); } if (!I.rmb) this.dropHeld = false; } else { if (I.lmb) this.detonate(); } void dt;
   }
   private dropHeld = false;
-  private sandboxUpdate(dt: number) { this.battleT += dt; this.freeT -= dt; if (this.freeT < 0) { this.freeT = 40; const aliveE = this.soldiers.filter(s => s.alive && s.f === 1).length, aliveF = this.soldiers.filter(s => s.alive && s.f === 0).length; if (aliveE < this.cfg.enemies * 0.6 || aliveF < this.cfg.allies * 0.6) { const z = pick([poi('west'), poi('east'), poi('most')]); for (let i = 0; i < 4; i++) { const f = aliveE < aliveF ? 1 : 0; const s = this.addSoldier(V(z.x + (f ? 90 : -90) + gauss() * 8, 0, z.z + gauss() * 20), f, i === 0 ? 'mg' : 'rifle'); s.order = { kind: 'attack', p: V(z.x, 0, z.z), r: 24 }; } this.msg('Reinforcements entering the sector', 'radio', 2); } } }
+  private sandboxUpdate(dt: number) { this.battleT += dt; this.freeT -= dt; if (this.freeT < 0) { this.freeT = 40; const aliveE = this.soldiers.filter(s => s.alive && s.f === 1).length, aliveF = this.soldiers.filter(s => s.alive && s.f === 0).length; if (aliveE < this.cfg.enemies * 0.6 || aliveF < this.cfg.allies * 0.6) { const z = pick([poi('west'), poi('east'), poi('most')]); for (let i = 0; i < 4; i++) { const f = aliveE < aliveF ? 1 : 0; const s = this.spawnSandboxInfantry(f, i === 0 ? 'mg' : 'rifle', z); if (s) s.order = { kind: 'attack', p: V(z.x, 0, z.z), r: 24 }; } this.msg('Reinforcements entering the sector', 'radio', 2); } } }
 
   // ───────────────────────────── HUD data and map
   msg(text: string, kind = 'info', dur = 4) { this.messages.push({ text, kind, t: dur, at: this.time }); if (this.messages.length > 6) this.messages.shift(); this.radioLog.push({ text, kind, at: this.time }); if (this.radioLog.length > 40) this.radioLog.shift(); }
@@ -778,7 +937,8 @@ export class Game {
     for (const v of this.vehicles) if (v.marked > 0 && v.alive) { const pr = this.project(v.chest(V())); if (pr) contacts.push({ ...pr, f: v.f, name: v.type.toUpperCase() }); }
     this.messages.forEach(m => m.t -= 0.085); this.messages = this.messages.filter(m => m.t > 0);
     this.hud = {
-      hp: Math.ceil(p.hp), bleed: p.bleed > 0, kits: p.kits, stance: p.stance, stamina: p.stamina, supp: p.supp, hurt: p.hurtT, dead: this.dead, mag: p.mag, gun: g.name, cal: g.cal, zoom: g.zoom, auto: g.auto && !p.semi, reload: p.reloadK, slots: p.slots.map(s => ({ name: GUN[s.id].name, mag: s.id === p.slots[p.cur].id ? p.mag : s.mag, spare: s.spare })), cur: p.cur, nades: p.nades, smokes: p.smokes, ew: p.ew, ewOn: p.ewOn, infinite: this.infinite, objective: obj, messages: this.messages, radioLog: this.radioLog.slice(-6), fps: this.w.fps() | 0, scale: this.w.scale, tris: this.w.gl.info.render.triangles, calls: this.w.gl.info.render.calls, pos: [p.pos.x, p.pos.y, p.pos.z], bearing: ((p.yaw * -180 / Math.PI) % 360 + 360) % 360, stats: this.stats, time: this.time, marks, contacts, objectiveMark: obj?.at ? this.project(obj.at) : null, hit: this.hitT, hitKill: this.hitKill, scoped: p.scoped(), veh: p.veh ? { type: p.veh.type, speed: p.veh.speed * 3.6, reload: Math.max(0, p.veh.reload), gunner: p.gunner, hp: p.veh.hp, third: p.third > 5 } : null,
+      cutscene: this.transport ? { name: 'URAL-4320', progress: clamp(this.transport.elapsed / this.transport.duration, 0, 1) } : null,
+      hp: Math.ceil(p.hp), bleed: p.bleed > 0, kits: p.kits, stance: p.stance, stamina: p.stamina, supp: p.supp, hurt: p.hurtT, dead: this.dead, mag: p.mag, gun: g.name, cal: g.cal, zoom: g.zoom, auto: g.auto && !p.semi, reload: p.reloadK, slots: p.slots.map(s => ({ name: GUN[s.id].name, mag: s.id === p.slots[p.cur].id ? p.mag : s.mag, spare: s.spare })), cur: p.cur, nades: p.nades, smokes: p.smokes, ew: p.ew, ewOn: p.ewOn, infinite: this.infinite, objective: obj, messages: this.messages, radioLog: this.radioLog.slice(-6), fps: this.w.fps() | 0, scale: this.w.resScale, tris: this.w.gl.info.render.triangles, calls: this.w.gl.info.render.calls, pos: [p.pos.x, p.pos.y, p.pos.z], bearing: ((p.yaw * -180 / Math.PI) % 360 + 360) % 360, stats: this.stats, time: this.time, marks, contacts, objectiveMark: obj?.at ? this.project(obj.at) : null, hit: this.hitT, hitKill: this.hitKill, scoped: p.scoped(), veh: p.veh ? { type: p.veh.type, speed: p.veh.speed * 3.6, reload: Math.max(0, p.veh.reload), gunner: p.gunner, hp: p.veh.hp, third: p.third > 5 } : null,
       drone: this.piloting ? {
       type: this.piloting.type, fixed: this.piloting.type === 'shahed',
       // goggle telemetry: attitude for the horizon, bearing home, and a coulomb-counted mAh figure

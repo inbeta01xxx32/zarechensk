@@ -181,7 +181,7 @@ export class Audio {
     if (mid > 0 && (close < 0.65 || this.voices < 28)) this.play(take('mid'), { pos, gain: mid * 0.9, ref: 26, rate: r, wet: indoor ? 0.75 : 0.4 });
     if (far > 0 && (mid < 0.65 || this.voices < 28)) this.play(pick(set.far), { pos, gain: far * clamp(0.62 * (1 - (d - 200) / 2200), 0.08, 0.6), raw: true, rate: r, lp: this.air(d), wet: 0.15 });
   }
-  explosion(pos: THREE.Vector3, size: number) {
+  explosion(pos: THREE.Vector3, size: number, grenade = false) {
     const d = pos.distanceTo(this.ear); const big = size > 3.6, mega = size >= 6.5; const ref = mega ? 58 : big ? 34 : 14;
     const near = clamp(1 - (d - (mega ? 150 : 60)) / (mega ? 380 : 160), 0, 1), far = clamp((d - 90) / 220, 0, 1);
     if (near > 0) {
@@ -199,7 +199,8 @@ export class Audio {
         this.play('synth_boom', { pos, gain: near * 0.4, ref: 42, rate: 0.62, delay: 0.34, wet: 0.9, lp: 700 });
       } else {
         this.play('synth_thud', { pos, gain: near * 0.95, ref, rate: rand(0.92, 1.04), wet: 0.75, prio: true });
-        this.play('exp2', { pos, gain: near * 0.9, ref, rate: rand(0.88, 1.06), wet: 0.55 });
+        // The supplied grenade take is the primary report for hand grenades and VOG drops.
+        this.play(grenade ? 'grenade' : 'exp2', { pos, gain: near * 0.9, ref, rate: rand(0.88, 1.06), wet: 0.55, prio: grenade });
       }
       // debris and rubble: more of it, thrown further and falling for longer, the heavier the charge
       const n = mega ? 14 : big ? 8 : 5, spread = mega ? 30 : 12;

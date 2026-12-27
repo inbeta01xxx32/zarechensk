@@ -9,6 +9,8 @@ export const AUDIO = g<string>({
   // Use the repository's supplied recordings directly, including the original WAV take.
   ...import.meta.glob('../../gunsounds/*.mp3', { eager: true, query: '?url', import: 'default' }),
   ...import.meta.glob('../../gunsounds/*.wav', { eager: true, query: '?url', import: 'default' }),
+  // Supplied grenade recording, kept separate from the older generic explosion takes.
+  ...import.meta.glob('../../explosionsounds/*.mp3', { eager: true, query: '?url', import: 'default' }),
 });
 const TEX = g<string>({ ...import.meta.glob('../assets/tex/*.webp', { eager: true, query: '?url', import: 'default' }), ...import.meta.glob('../assets/tex/weapons_atlas_*.jpg', { eager: true, query: '?url', import: 'default' }) });
 const MODELS = g<string>(import.meta.glob('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' }));
