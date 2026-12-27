@@ -19,6 +19,8 @@ const MAT = new Map<string, THREE.MeshStandardMaterial>();
  */
 export class Missile {
   pos: THREE.Vector3; vel = V(); alive = true; age = 0; eta = 99;
+  /** Manual missiles keep their last heading when the operator returns to the soldier. */
+  manual = false; yaw = 0; pitch = 0; throttle = 1;
   readonly kind: MissileKind; readonly target: THREE.Vector3;
   private root: THREE.Group; private glow: THREE.Mesh; private trailT = 0; private warnT = 0;
   private readonly detonate: number; private readonly speedRate: number;
@@ -45,10 +47,29 @@ export class Missile {
     this.speedRate = speed;
   }
 
+  enableManual() {
+    this.manual = true; const d = this.vel.clone().normalize();
+    this.yaw = Math.atan2(-d.x, -d.z); this.pitch = Math.asin(clamp(d.y, -1, 1)); this.throttle = 1;
+  }
+  /** Mouse steers the nose, W/S changes motor throttle and Space/Ctrl trims climb/dive. */
+  control(dt: number, mx: number, my: number, throttle: number, vertical: number, sens: number) {
+    if (!this.manual) return;
+    this.yaw -= mx * 0.0021 * sens; this.pitch = clamp(this.pitch - my * 0.0021 * sens + vertical * dt * 0.42, -1.25, 1.25);
+    this.throttle = clamp(this.throttle + throttle * dt * 0.35, 0.45, 1.65);
+  }
+  camera(cam: THREE.PerspectiveCamera) {
+    const f = V(0, 0, -1).applyEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+    cam.position.copy(this.pos).addScaledVector(f, -7).add(V(0, 2.2, 0)); cam.lookAt(this.pos.clone().addScaledVector(f, 32));
+    cam.fov = 70; cam.updateProjectionMatrix();
+  }
+
   update(dt: number) {
     const g = this.g; this.age += dt;
     const toT = A.copy(this.target).sub(this.pos); const dist = toT.length();
-    if (this.kind === 'icbm') {
+    if (this.manual) {
+      const f = V(0, 0, -1).applyEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+      const want = f.multiplyScalar(this.speedRate * this.throttle); this.vel.lerp(want, clamp(dt * 2.2, 0, 1)); this.exhaust(dt, this.pos.y - g.w.land.h(this.pos.x, this.pos.z));
+    } else if (this.kind === 'icbm') {
       // ballistic: velocity carries it in, gravity and terminal steering finish the job on the coordinate
       this.vel.y -= 9.81 * dt * 0.9;
       const want = B.copy(this.target).sub(this.pos).normalize().multiplyScalar(this.speedRate);
@@ -100,14 +121,17 @@ export class Missile {
   /** Impact. The ground gets a real crater on top of the blast. */
   blow(p: THREE.Vector3) {
     if (!this.alive) return; this.alive = false;
-    const g = this.g; this.g.w.scene.remove(this.root);
+    const g = this.g; g.missileEnded(this); this.g.w.scene.remove(this.root);
     // a ghost copy only flies: the host owns every crater and every casualty
-    if (this.ghost) { this.glow.geometry.dispose(); return; }
+    if (this.ghost) { this.dispose(); return; }
     const size = this.detonate, big = this.kind === 'icbm';
     g.w.land.addCrater(p.x, p.z, big ? 18 : 11, big ? 6.4 : 3.8); g.w.terrain.stamp(p.x, p.z, big ? 40 : 26); g.w.flora.dirty = true;
     g.explode(p.clone().setY(Math.max(p.y, g.w.land.h(p.x, p.z))), size, 0, this.g.player);
     for (let i = 0; i < (big ? 8 : 5); i++) { const a = rand(6.28), k = rand(4, big ? 26 : 16); g.addFire(V(p.x + Math.cos(a) * k, 0, p.z + Math.sin(a) * k), rand(25, 80), rand(1.2, 3)); }
+    // The missile is removed from the active array on its next update. Dispose its per-instance
+    // geometry now, otherwise the root and GPU buffers are stranded after that filter.
+    this.dispose();
   }
 
-  dispose() { this.g.w.scene.remove(this.root); this.root.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); }
+  dispose() { this.alive = false; this.g.missileEnded(this); this.g.w.scene.remove(this.root); this.root.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); }
 }

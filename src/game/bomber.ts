@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from './game';
+import { models } from './assets';
 import { clamp, rand, V } from './util';
 
 /**
@@ -32,18 +33,18 @@ export class Bomber {
     const tFall = Math.sqrt(2 * alt / 9.81);
     this.lead = speed * tFall;
     this.root = new THREE.Group();
-    const metal = new THREE.MeshStandardMaterial({ color: 0x4a4f45, roughness: 0.62, metalness: 0.4 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x24282a, roughness: 0.7, metalness: 0.3 });
-    const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 22, 12), metal); fuse.rotation.x = Math.PI / 2; this.root.add(fuse);
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 8), metal); nose.position.z = 11; nose.scale.z = 1.9; this.root.add(nose);
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(1.4, 6, 12), metal); tail.rotation.x = -Math.PI / 2; tail.position.z = -13; this.root.add(tail);
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(46, 0.55, 7.5), metal); wing.position.z = 1.5; this.root.add(wing);
-    const sweep = new THREE.Mesh(new THREE.BoxGeometry(9, 0.5, 5), metal); sweep.position.set(0, 1.4, -11); this.root.add(sweep);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6.5, 5), metal); fin.position.set(0, 3.2, -11.5); this.root.add(fin);
-    for (const x of [-9, -5.5, 5.5, 9]) {
-      const nac = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 6, 10), dark); nac.rotation.x = Math.PI / 2; nac.position.set(x, -0.85, 0.5); this.root.add(nac);
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(1.6, 10), new THREE.MeshBasicMaterial({ color: 0x9aa0a4, transparent: true, opacity: 0.22, depthWrite: false }));
-      disc.position.set(x, -0.85, 3.6); this.root.add(disc);
+    const aircraft = models.strategic_bomber?.clone(true);
+    if (aircraft) {
+      // The source is authored with +Z forward, matching this class's flight direction.
+      aircraft.scale.setScalar(1.5); aircraft.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.userData.sharedAsset = true; } }); this.root.add(aircraft);
+      const props = new THREE.Group(); props.scale.setScalar(1.5); this.root.add(props);
+      for (const x of [-9, -5.5, 5.5, 9]) { const disc = new THREE.Mesh(new THREE.CircleGeometry(1.6, 16), new THREE.MeshBasicMaterial({ color: 0x9aa0a4, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide })); disc.position.set(x, 2.8, 4.5); props.add(disc); }
+    } else {
+      // Loading fallback: retain a readable aircraft if an asset failed to decode.
+      const metal = new THREE.MeshStandardMaterial({ color: 0x4a4f45, roughness: 0.62, metalness: 0.4 });
+      const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 22, 12), metal); fuse.rotation.x = Math.PI / 2; this.root.add(fuse);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(46, 0.55, 7.5), metal); wing.position.z = 1.5; this.root.add(wing);
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6.5, 5), metal); fin.position.set(0, 3.2, -11.5); this.root.add(fin);
     }
     this.root.position.copy(this.pos);
     this.root.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = true; });
@@ -123,7 +124,9 @@ export class Bomber {
       g.explode(p, 26, 0, null);
       g.radio('Bomb impact confirmed. Aircraft is egressing.');
     }
-    this.alive = false;
+    // Keep the aircraft in the world after the bomb impacts: it is still flying its egress leg.
+    // `update` disposes it after it passes the target; removing it here used to strand the root and
+    // engine loop because the finished bomber was filtered out of the game's active array.
   }
 
   private contrail(dt: number, low = false) {
@@ -138,8 +141,8 @@ export class Bomber {
   dispose() {
     this.alive = false;
     this.loop?.stop(); this.loop = null;
-    if (this.bomb) { this.g.w.scene.remove(this.bomb); this.bomb = null; }
+    if (this.bomb) { this.g.w.scene.remove(this.bomb); this.bomb.geometry.dispose(); this.bomb = null; }
     this.g.w.scene.remove(this.root);
-    this.root.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); } });
+    this.root.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.sharedAsset) m.geometry.dispose(); });
   }
 }

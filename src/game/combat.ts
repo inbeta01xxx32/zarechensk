@@ -17,9 +17,9 @@ export const GUN: Record<GunId, GunDef> = {
   ak74: { id: 'ak74', name: 'AK-74M', cal: '5.45×39', rpm: 650, v0: 900, k: 0.00095, dmg: 36, mag: 30, spare: 7, reload: 2.5, auto: true, spread: 0.72, kick: 0.78, kickX: 0.34, snd: 'ak', zoom: 1.35, tracer: 5, weight: 0.95, scope: false },
   pkm: { id: 'pkm', name: 'PKM', cal: '7.62×54R', rpm: 660, v0: 825, k: 0.00074, dmg: 58, mag: 100, spare: 3, reload: 6.2, auto: true, spread: 1.3, kick: 0.85, kickX: 0.6, snd: 'mg', zoom: 1.3, tracer: 4, weight: 1.9, scope: false },
   svd: { id: 'svd', name: 'SVD Dragunov', cal: '7.62×54R 7N1', rpm: 170, v0: 830, k: 0.00068, dmg: 92, mag: 10, spare: 5, reload: 3.0, auto: false, spread: 0.3, kick: 2.5, kickX: 0.5, snd: 'svd', zoom: 4.6, tracer: 0, weight: 1.35, scope: true },
-  mosin: { id: 'mosin', name: 'Mosin M91/30', cal: '7.62×54R', rpm: 42, v0: 865, k: 0.00067, dmg: 118, mag: 5, spare: 20, reload: 4.4, auto: false, spread: 0.24, kick: 3.4, kickX: 0.62, snd: 'svd', zoom: 3.5, tracer: 0, weight: 1.3, scope: true },
-  pm: { id: 'pm', name: 'PM Makarov', cal: '9×18 PM', rpm: 240, v0: 315, k: 0.0024, dmg: 26, mag: 8, spare: 24, reload: 2.1, auto: false, spread: 1.15, kick: 1.35, kickX: 0.5, snd: 'pistol', zoom: 1.25, tracer: 0, weight: 0.55, scope: false },
-  rpg: { id: 'rpg', name: 'RPG-7V2', cal: 'PG-7VL HEAT', rpm: 30, v0: 118, k: 0, dmg: 0, mag: 1, spare: 5, reload: 3.6, auto: false, spread: 1.2, kick: 1.6, kickX: 0.6, snd: 'svd', zoom: 1.5, tracer: 0, weight: 1.6, scope: false },
+  mosin: { id: 'mosin', name: 'Mosin M91/30', cal: '7.62×54R', rpm: 42, v0: 865, k: 0.00067, dmg: 118, mag: 5, spare: 20, reload: 4.4, auto: false, spread: 0.24, kick: 3.4, kickX: 0.62, snd: 'mosin', zoom: 3.5, tracer: 0, weight: 1.3, scope: true },
+  pm: { id: 'pm', name: 'PM Makarov', cal: '9×18 PM', rpm: 240, v0: 315, k: 0.0024, dmg: 26, mag: 8, spare: 24, reload: 2.1, auto: false, spread: 1.15, kick: 1.35, kickX: 0.5, snd: 'pm', zoom: 1.25, tracer: 0, weight: 0.55, scope: false },
+  rpg: { id: 'rpg', name: 'RPG-7V2', cal: 'PG-7VL HEAT', rpm: 30, v0: 118, k: 0, dmg: 0, mag: 1, spare: 5, reload: 3.6, auto: false, spread: 1.2, kick: 1.6, kickX: 0.6, snd: 'rpg', zoom: 1.5, tracer: 0, weight: 1.6, scope: false },
 };
 
 export interface Target { pos: THREE.Vector3; vel: THREE.Vector3; f: 0 | 1; alive: boolean; kind: 'man' | 'veh' | 'air' | 'me'; chest(out: THREE.Vector3): THREE.Vector3 }
@@ -83,7 +83,8 @@ export class Projectiles {
       } else if (o.t <= 0) boom = true;
       if ((o.k === 'arty' || o.k === 'heavybomb') && !o.whistle && o.p.y - G.player.pos.y < 420 && o.p.distanceTo(G.player.pos) < 520) { o.whistle = true; G.audio.play('whiz0', { pos: o.p, gain: 0.5, rate: 0.45, raw: true }); }
       if (o.m) { o.m.position.copy(o.p); if (o.k === 'rocket' || o.k === 'missile') { o.m.quaternion.setFromUnitVectors(NZ, V1.copy(o.v).normalize()); const s = V1.copy(o.v).normalize(); for (let j = 0; j < 2; j++) G.w.fx.spawn(K.Smoke, o.p.x - s.x * (0.4 + j), o.p.y - s.y * (0.4 + j), o.p.z - s.z * (0.4 + j), rand(-0.4, 0.4), rand(-0.1, 0.5), rand(-0.4, 0.4), rand(0.8, 1.8), 0.16, 1.1, 0.62, 0.62, 0.62, 0.34, -0.1, 0.6, 0, 0.7); if (o.age < 0.75) G.w.fx.spawn(K.Fire, o.p.x - s.x * 0.45, o.p.y - s.y * 0.45, o.p.z - s.z * 0.45, 0, 0, 0, 0.05, 0.28, 0.12, 9, 5, 1.8, 1, 0, 0, 1); } else if (o.k === 'vog' || o.k === 'heavybomb') { o.m.quaternion.setFromUnitVectors(Y, V1.copy(o.v).normalize().negate()); } else if (!o.rest) { q.setFromAxisAngle(V1.copy(o.spin).normalize(), 9 * dt); o.m.quaternion.premultiply(q); } }
-      if (boom) { this.kill(i); if (o.k === 'smoke') { G.smoke(o.p); continue; } const heat = o.k === 'rocket' || o.k === 'shell' || o.k === 'missile'; if (direct && heat) direct.hit(o.dmg ?? (o.k === 'shell' ? 900 : o.k === 'missile' ? 760 : 620), o.p, V1.copy(o.v).normalize(), null); G.explode(o.p, o.blast ?? BLAST[o.k], o.f, o.who); }
+      if (boom) { this.kill(i); if (o.k === 'smoke') { G.smoke(o.p); continue; } const heat = o.k === 'rocket' || o.k === 'shell' || o.k === 'missile'; // Dropped bombs carry their own direct-hit penetration value too. Without this, a FAB-50/100 hitting a hull only gets radial blast damage.
+        if (direct && (heat || o.dmg)) direct.hit(o.dmg ?? (o.k === 'shell' ? 900 : o.k === 'missile' ? 760 : 620), o.p, V1.copy(o.v).normalize(), null); G.explode(o.p, o.blast ?? BLAST[o.k], o.f, o.who); }
     }
   }
   private kill(i: number) { const o = this.a[i]; if (o.m) this.g.w.scene.remove(o.m); this.a.splice(i, 1); }
