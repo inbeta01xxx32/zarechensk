@@ -13,6 +13,10 @@ These files are used directly and unchanged from the repository's `gunsounds/` f
 
 The mixer applies per-shot gain, distance delay/air absorption and indoor or outdoor reverb. No matching Mosin or RPG recording is present in `gunsounds/`; those families retain the separately documented recordings below.
 
+## Project-supplied grenade recording
+
+`explosionsounds/grenade.mp3` is bundled unchanged from the repository's [explosionsounds folder](https://github.com/inbeta01xxx32/zarechensk/tree/main/explosionsounds). It is used for hand-grenade and VOG detonations. The supplied README does not state an author or licence, so no additional licence is inferred here.
+
 ## Recorded firearm reports — CC0 1.0
 
 The legacy processed single-take cuts in **Sidekick Sounds** (https://github.com/blkpanfa/sidekick-sounds) remain in the bundle for families without supplied replacements and for direct effects. Their manifest identifies the original **Free Firearm Sound Library** recordings by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (https://opengameart.org/content/the-free-firearm-sound-library). The takes were trimmed at their onsets, filtered, levelled and encoded locally as mono 44.1 kHz MP3s. Far layers are filtered versions of those same takes. The project-supplied takes above are separate from this CC0 statement.

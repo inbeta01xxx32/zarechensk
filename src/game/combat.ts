@@ -55,16 +55,16 @@ export class Ballistics {
 }
 
 export type ProjKind = 'frag' | 'rocket' | 'vog' | 'shell' | 'arty' | 'heavybomb' | 'smoke' | 'missile' | 'mine' | 'thermo';
-export interface Proj { k: ProjKind; m: THREE.Mesh | null; p: THREE.Vector3; v: THREE.Vector3; t: number; f: 0 | 1; who: Target | null; age: number; spin: THREE.Vector3; rest: boolean; whistle?: boolean; aim?: THREE.Vector3; armed?: boolean; cruise?: number; blast?: number; dmg?: number }
+export interface Proj { k: ProjKind; m: THREE.Mesh | null; p: THREE.Vector3; v: THREE.Vector3; t: number; f: 0 | 1; who: Target | null; age: number; spin: THREE.Vector3; rest: boolean; whistle?: boolean; aim?: THREE.Vector3; armed?: boolean; cruise?: number; blast?: number; dmg?: number; grenade?: boolean }
 /** Default warhead size per projectile kind; a payload may override it (a 100 kg bomb is not an 82 mm). */
 export const BLAST: Record<ProjKind, number> = { frag: 0.55, rocket: 1.6, vog: 0.6, shell: 4.5, arty: 7.5, heavybomb: 3.4, smoke: 0, missile: 2.2, mine: 2.5, thermo: 3.6 };
 const V1 = V(), Y = V(0, 1, 0), NZ = V(0, 0, -1), q = new THREE.Quaternion();
 /** Grenades, rockets, tank shells, drone-dropped munitions and artillery. */
 export class Projectiles {
   a: Proj[] = []; constructor(private g: Game) {}
-  add(k: ProjKind, p: THREE.Vector3, v: THREE.Vector3, f: 0 | 1, who: Target | null, t = 99, aim?: THREE.Vector3, cruise = 0, opt?: { blast?: number; dmg?: number; scale?: number }) {
+  add(k: ProjKind, p: THREE.Vector3, v: THREE.Vector3, f: 0 | 1, who: Target | null, t = 99, aim?: THREE.Vector3, cruise = 0, opt?: { blast?: number; dmg?: number; scale?: number; grenade?: boolean }) {
     let m: THREE.Mesh | null = null; if (k === 'frag' || k === 'smoke') m = new THREE.Mesh(grenadeGeo(), mats.gun); else if (k === 'rocket' || k === 'missile') m = new THREE.Mesh(ROCK ??= rocket(0), mats.rocket); else if (k === 'vog' || k === 'heavybomb' || k === 'mine' || k === 'thermo') { m = new THREE.Mesh(vogGeo(), mats.gun); if (k === 'heavybomb') m.scale.setScalar(2.6); if (k === 'mine') m.scale.setScalar(1.9); if (k === 'thermo') m.scale.setScalar(1.4); if (opt?.scale) m.scale.setScalar(opt.scale); } if (m) { m.position.copy(p); m.castShadow = true; this.g.w.scene.add(m); }
-    const o: Proj = { k, m, p: p.clone(), v: v.clone(), t, f, who, age: 0, spin: V(rand(-9, 9), rand(-9, 9), rand(-9, 9)), rest: false, aim, cruise, blast: opt?.blast, dmg: opt?.dmg }; this.a.push(o); return o;
+    const o: Proj = { k, m, p: p.clone(), v: v.clone(), t, f, who, age: 0, spin: V(rand(-9, 9), rand(-9, 9), rand(-9, 9)), rest: false, aim, cruise, blast: opt?.blast, dmg: opt?.dmg, grenade: opt?.grenade }; this.a.push(o); return o;
   }
   update(dt: number) {
     const G = this.g, P = G.w.phys;
@@ -84,7 +84,7 @@ export class Projectiles {
       if ((o.k === 'arty' || o.k === 'heavybomb') && !o.whistle && o.p.y - G.player.pos.y < 420 && o.p.distanceTo(G.player.pos) < 520) { o.whistle = true; G.audio.play('whiz0', { pos: o.p, gain: 0.5, rate: 0.45, raw: true }); }
       if (o.m) { o.m.position.copy(o.p); if (o.k === 'rocket' || o.k === 'missile') { o.m.quaternion.setFromUnitVectors(NZ, V1.copy(o.v).normalize()); const s = V1.copy(o.v).normalize(); for (let j = 0; j < 2; j++) G.w.fx.spawn(K.Smoke, o.p.x - s.x * (0.4 + j), o.p.y - s.y * (0.4 + j), o.p.z - s.z * (0.4 + j), rand(-0.4, 0.4), rand(-0.1, 0.5), rand(-0.4, 0.4), rand(0.8, 1.8), 0.16, 1.1, 0.62, 0.62, 0.62, 0.34, -0.1, 0.6, 0, 0.7); if (o.age < 0.75) G.w.fx.spawn(K.Fire, o.p.x - s.x * 0.45, o.p.y - s.y * 0.45, o.p.z - s.z * 0.45, 0, 0, 0, 0.05, 0.28, 0.12, 9, 5, 1.8, 1, 0, 0, 1); } else if (o.k === 'vog' || o.k === 'heavybomb') { o.m.quaternion.setFromUnitVectors(Y, V1.copy(o.v).normalize().negate()); } else if (!o.rest) { q.setFromAxisAngle(V1.copy(o.spin).normalize(), 9 * dt); o.m.quaternion.premultiply(q); } }
       if (boom) { this.kill(i); if (o.k === 'smoke') { G.smoke(o.p); continue; } const heat = o.k === 'rocket' || o.k === 'shell' || o.k === 'missile'; // Dropped bombs carry their own direct-hit penetration value too. Without this, a FAB-50/100 hitting a hull only gets radial blast damage.
-        if (direct && (heat || o.dmg)) direct.hit(o.dmg ?? (o.k === 'shell' ? 900 : o.k === 'missile' ? 760 : 620), o.p, V1.copy(o.v).normalize(), null); G.explode(o.p, o.blast ?? BLAST[o.k], o.f, o.who); }
+        if (direct && (heat || o.dmg)) direct.hit(o.dmg ?? (o.k === 'shell' ? 900 : o.k === 'missile' ? 760 : 620), o.p, V1.copy(o.v).normalize(), null); G.explode(o.p, o.blast ?? BLAST[o.k], o.f, o.who, false, o.grenade === true || o.k === 'frag' || o.k === 'vog'); }
     }
   }
   private kill(i: number) { const o = this.a[i]; if (o.m) this.g.w.scene.remove(o.m); this.a.splice(i, 1); }

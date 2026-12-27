@@ -7,6 +7,9 @@ import { MapCanvas, MapOrders, StrikePanel } from './ui/Map';
 import { TouchControls, isTouchDevice } from './ui/Touch';
 import { MISSIONS } from './game/missions';
 
+const SETTINGS_VERSION = 2;
+type StoredSettings = Partial<Settings> & { version?: number; qualityAuto?: boolean; dynRes?: boolean };
+
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null), W = useRef<World | null>(null), G = useRef<Game | null>(null);
   const [touch] = useState(isTouchDevice);
@@ -17,10 +20,21 @@ export default function App() {
   const [pauseTab, setPauseTab] = useState('pause');
   const [audioReady, setAudioReady] = useState(false);
   const [ready, setReady] = useState(false), [load, setLoad] = useState('Initialising renderer'), [audioP, setAudioP] = useState(0), [screen, setScreen] = useState<Screen>(() => { try { return /[#&]s=[A-Za-z0-9\-_]+/.test(location.hash) ? 'sandbox' : 'main'; } catch { return 'main'; } }), [mode, setMode] = useState<'menu' | 'play' | 'pause' | 'map' | 'end'>('menu'), [, setTick] = useState(0), [win, setWin] = useState(false);
-  const [settings, setSettingsState] = useState<Settings>({ sens: 1, fov: 78, volume: 0.8, quality: 'high', qualityAuto: true, bob: 1, dynRes: true, res: 1, bright: 1 });
+  const [settings, setSettingsState] = useState<Settings>({ sens: 1, fov: 78, volume: 0.8, quality: 'medium', bob: 1, res: 0.8, bright: 1 });
   const attract = useRef(0), modeRef = useRef(mode); modeRef.current = mode;
-  const setSettings = (s: Settings) => { setSettingsState(s); G.current?.settings(s); localStorage.setItem('zarechensk.settings', JSON.stringify(s)); };
-  useEffect(() => { try { const s = JSON.parse(localStorage.getItem('zarechensk.settings') ?? 'null'); if (s) setSettingsState({ ...settings, ...s }); } catch { /* defaults */ } }, []);
+  const setSettings = (s: Settings) => { setSettingsState(s); G.current?.settings(s); localStorage.setItem('zarechensk.settings', JSON.stringify({ ...s, version: SETTINGS_VERSION })); };
+  useEffect(() => { try {
+    const saved = JSON.parse(localStorage.getItem('zarechensk.settings') ?? 'null') as StoredSettings | null;
+    if (!saved) return;
+    const { version, qualityAuto, dynRes, ...savedValues } = saved;
+    const loaded: Settings = { ...settings, ...savedValues };
+    // Unversioned Auto/dynamic-resolution profiles and the old high/100% baseline predate the
+    // fixed graphics defaults. Versioned settings are manual choices and must survive reloads.
+    const legacyProfile = version == null && (qualityAuto !== undefined || dynRes !== undefined || (saved.quality === 'high' && saved.res === 1));
+    if (legacyProfile) { loaded.quality = 'medium'; loaded.res = 0.8; }
+    setSettingsState(loaded);
+    localStorage.setItem('zarechensk.settings', JSON.stringify({ ...loaded, version: SETTINGS_VERSION }));
+  } catch { /* defaults */ } }, []);
   useEffect(() => {
     const w = W.current = new World(canvas.current!); (window as any).W = w; (window as any).done = 0; let g: Game | undefined;
     let raf = 0, t = 0, drew = 0; const loop = (n: number) => { raf = requestAnimationFrame(loop); if (modeRef.current !== 'menu' || !w.sky || !w.post.rt || g?.running) return; if (document.hidden || n - drew < 33) return; const step = Math.min(0.1, (n - drew) / 1000); drew = n; t += step; const p = t * 0.018; w.cam.position.set(-360 + Math.sin(p) * 35, w.land.h(-360, -180) + 9 + Math.sin(t * 0.1) * 2, -180 + Math.cos(p) * 35); w.cam.rotation.set(-0.06, -1.4 + Math.sin(p * 0.6) * 0.22, 0, 'YXZ'); w.cam.fov = 62; w.cam.updateProjectionMatrix(); w.render(step, w.cam.position); }; raf = requestAnimationFrame(loop); attract.current = raf;

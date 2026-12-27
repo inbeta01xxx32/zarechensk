@@ -120,7 +120,7 @@ export class Drone implements Target {
     const pl = PAYLOADS[this.payload]; if (pl.kind === 'none' || this.payloadCount <= 0 || this.dropCd > 0) return false; this.dropCd = 0.7; if (!this.g.infinite) this.payloadCount--; const p = this.pos.clone(); p.y -= 0.45; const who = this.ai ? this : this.g.player;
     if (pl.kind === 'missile') { const dir = this.vel.lengthSq() > 4 ? this.vel.clone().normalize() : V(0, 0, -1).applyQuaternion(this.q); const aim = p.clone().addScaledVector(dir, 80); this.g.projs.add('missile', p, dir.multiplyScalar(pl.speed), this.f, who, 6, aim, pl.speed, { blast: pl.blast, dmg: pl.direct }); }
     else if (pl.kind === 'mine') this.g.projs.add('mine', p, this.vel.clone(), this.f, who, 40);
-    else if (pl.kind === 'airburst') this.g.projs.add('thermo' as never, p, this.vel.clone(), this.f, who, 40);
+    else if (pl.kind === 'airburst') this.g.projs.add('thermo' as never, p, this.vel.clone(), this.f, who, 40, undefined, 0, { grenade: this.payload === 'frag' });
     // The store decides the warhead, not the airframe: a 100 kg bomb used to fall as a copy of an
     // 82 mm mortar bomb because every bomber drop became the same 'heavybomb' projectile.
     else { const heavy = pl.mass >= 10; this.g.projs.add(heavy ? 'heavybomb' : 'vog', p, this.vel.clone(), this.f, who, 30, undefined, 0, { blast: pl.blast, dmg: pl.direct, scale: heavy ? clamp(1.6 + Math.cbrt(pl.mass) * 0.5, 1.8, 3.6) : undefined }); }
@@ -133,7 +133,7 @@ export class Drone implements Target {
     if (pl.kind === 'missile' && this.payloadCount > 0 && !impact) { // the airframe becomes the missile
       const dir = this.vel.lengthSq() > 4 ? this.vel.clone().normalize() : V(0, 0, -1).applyQuaternion(this.q); const aim = q.clone().addScaledVector(dir, 60); this.remove(); this.g.projs.add('missile', q, dir.multiplyScalar(pl.speed), this.f, who, 6, aim, pl.speed, { blast: pl.blast, dmg: pl.direct }); this.g.audio.play('launch', { pos: q, gain: 0.8, rate: 1.2 }); return;
     }
-    this.remove(); this.g.explode(q, pl.blast || 2.3, this.f, who);
+    this.remove(); this.g.explode(q, pl.blast || 2.3, this.f, who, false, this.payload === 'vog' || this.payload === 'frag');
   }
   crash() { if (this.gone) return; this.g.audio.play('ric1', { pos: this.pos, gain: 0.6, rate: 0.6 }); this.g.w.fx.impact('metal', this.pos, UP, 1); this.remove(); }
   remove() { if (this.gone) return; this.gone = true; this.alive = false; this.loop.stop(); this.g.w.scene.remove(this.root); if (this.propDisc) { this.propDisc.geometry.dispose(); this.propDiscMat?.dispose(); } if (this.line) { const l = this.line; setTimeout(() => this.g.w.scene.remove(l), 9000); } this.g.droneGone(this); }
