@@ -111,6 +111,7 @@ export class Audio {
   private _rt = -9; ear = new THREE.Vector3(); private fwd = new THREE.Vector3(); private up = new THREE.Vector3(); volume = 0.8; private loops = new Set<Loop>(); private beds: Record<string, GainNode> = {}; private live = new Set<AudioScheduledSourceNode>(); /** Simultaneously sounding one-shots. */ get voices() { return this.live.size; } private nextFar = 3; war = 1; ready = false; private deaf = 0; private lastConcuss = -99; private shotAt = new Map<string, number>(); private ring2: OscillatorNode | null = null; muted = false;
 
   private loading?: Promise<void>; private progress = new Set<(f: number) => void>();
+  private captureNode: MediaStreamAudioDestinationNode | null = null;
   init(progress: (f: number) => void) { if (this.ready) { progress(1); return Promise.resolve(); } this.progress.add(progress); if (!this.loading) this.loading = this.load().finally(() => this.progress.clear()); return this.loading; }
   private async load() {
     const C = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; const c = this.ctx = new C({ latencyHint: 'interactive' });
@@ -132,6 +133,24 @@ export class Audio {
   resume() { void this.ctx?.resume(); }
   suspend() { void this.ctx?.suspend(); }
   setVolume(v: number) { this.volume = v; if (this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
+
+  /** Tap the existing master bus without changing speaker output or creating another audio graph. */
+  captureAudio(): MediaStream | null {
+    const c = this.ctx;
+    if (!c || !this.master || c.state === 'closed') return null;
+    try {
+      if (this.captureNode) return this.captureNode.stream;
+      const out = c.createMediaStreamDestination();
+      this.master.connect(out); this.captureNode = out;
+      return out.stream;
+    } catch { return null; }
+  }
+  stopAudioCapture() {
+    const node = this.captureNode;
+    if (!node) return;
+    try { this.master.disconnect(node); } catch { /* already disconnected */ }
+    node.disconnect(); this.captureNode = null;
+  }
 
   listen(cam: THREE.Camera, dt: number) {
     const c = this.ctx; if (!c) return; cam.getWorldPosition(this.ear); this.fwd.set(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion())); this.up.set(0, 1, 0).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion())); const l = c.listener, t = c.currentTime;

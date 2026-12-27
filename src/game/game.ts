@@ -19,6 +19,7 @@ import { recordRun, type Career, type RunStats } from './career';
 import { scenarioById } from './scenarios';
 import { readLoadout, saveLoadout, type Loadout } from './loadout';
 import { Bomber } from './bomber';
+import { ClipRecorder, clampClipSeconds, DEFAULT_CLIP_SECONDS, downloadBlob } from './recorder';
 
 const BINDS_KEY = 'zarechensk.binds';
 /** logical action key -> physical key the player chose. Empty string means "use the default". */
@@ -45,18 +46,23 @@ export const bindName = (c: string) => c.replace(/^Key/, '').replace(/^Digit/, '
  * of the game asks about, so every action in the game is rebindable without touching a single call site.
  */
 class Input {
-  keys = new Set<string>(); keysHit = new Set<string>(); mx = 0; my = 0; wheel = 0; lmb = false; rmb = false; locked = false;
+  keys = new Set<string>(); keysHit = new Set<string>(); mx = 0; my = 0; wheel = 0; lmb = false; rmb = false; locked = false; private clipRequested = false;
   binds: Binds = loadBinds(); private rev = new Map<string, string>();
   private reindex() { this.rev.clear(); for (const [k, v] of Object.entries(this.binds)) if (v && v !== k) this.rev.set(v, k); }
   setBinds(b: Binds) { this.binds = b; saveBinds(b); this.reindex(); this.keys.clear(); this.keysHit.clear(); }
   private alias(code: string) { return this.rev.get(code) ?? code; }
   constructor(public el: HTMLElement) {
     this.reindex();
-    addEventListener('keydown', e => { const c = this.alias(e.code); if (!this.keys.has(c)) this.keysHit.add(c); this.keys.add(c); if (['Space', 'Tab', 'KeyQ', 'KeyE'].includes(c)) e.preventDefault(); }); addEventListener('keyup', e => this.keys.delete(this.alias(e.code))); addEventListener('blur', () => { this.keys.clear(); this.lmb = this.rmb = false; });
+    addEventListener('keydown', e => {
+      if (e.code === 'F4') { if (!e.repeat) this.clipRequested = true; e.preventDefault(); return; }
+      const c = this.alias(e.code); if (!this.keys.has(c)) this.keysHit.add(c); this.keys.add(c); if (['Space', 'Tab', 'KeyQ', 'KeyE'].includes(c)) e.preventDefault();
+    }); addEventListener('keyup', e => { if (e.code !== 'F4') this.keys.delete(this.alias(e.code)); }); addEventListener('blur', () => { this.keys.clear(); this.lmb = this.rmb = false; this.clipRequested = false; });
     el.addEventListener('mousedown', e => { if (!this.locked) return; if (e.button === 0) this.lmb = true; if (e.button === 2) this.rmb = true; }); addEventListener('mouseup', e => { if (e.button === 0) this.lmb = false; if (e.button === 2) this.rmb = false; }); el.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('mousemove', e => { if (this.locked) { this.mx += e.movementX; this.my += e.movementY; } }); addEventListener('wheel', e => { this.wheel += e.deltaY; }, { passive: true }); document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === el; if (!this.locked) { this.keys.clear(); this.lmb = this.rmb = false; } });
   }
-  down(k: string) { return this.keys.has(k); } hit(k: string) { return this.keysHit.has(k); } flush() { this.keysHit.clear(); this.mx = this.my = this.wheel = 0; }
+  down(k: string) { return this.keys.has(k); } hit(k: string) { return this.keysHit.has(k); }
+  takeClipRequest() { const requested = this.clipRequested; this.clipRequested = false; return requested; }
+  flush() { this.keysHit.clear(); this.mx = this.my = this.wheel = 0; }
   /** Touch controls write into the same state as keyboard/mouse. */
   touch = false; private tMove = { x: 0, y: 0 };
   touchMove(x: number, y: number) { this.touch = true; this.tMove.x = x; this.tMove.y = y; const set = (k: string, on: boolean) => { if (on) { if (!this.keys.has(k)) this.keysHit.add(k); this.keys.add(k); } else this.keys.delete(k); }; set('KeyW', y < -0.28); set('KeyS', y > 0.28); set('KeyA', x < -0.28); set('KeyD', x > 0.28); set('ShiftLeft', Math.hypot(x, y) > 0.88); }
@@ -68,7 +74,7 @@ class Input {
 }
 export interface Corpse { rig: Rig; rag: Ragdoll; f: 0 | 1; gun: string; looted: boolean }
 export interface Device extends Target { tag: string; dev: 'jammer' | 'radar'; group: THREE.Group; deadT: number }
-export interface Settings { sens: number; fov: number; volume: number; quality: Quality; bob: number; res: number; bright?: number }
+export interface Settings { sens: number; fov: number; volume: number; quality: Quality; bob: number; res: number; bright?: number; clipSeconds: number }
 export type CmdMode = 'attack' | 'defend' | 'suppress' | 'flank' | 'smoke' | 'mount' | 'dismount' | 'drive';
 
 export interface GameConfig { mode: 'campaign' | 'sandbox'; mission?: string; checkpoint?: number; sky: 'overcast' | 'day' | 'dusk' | 'night' | 'mist'; weather: 'clear' | 'rain' | 'snow' | 'fog'; winter: boolean; infinite: boolean; bottomless: boolean; difficulty: number; allies: number; enemies: number; seed: number; /** sandbox scenario id (see scenarios.ts) */ scenario?: string; /** let the sky and the weather move during the battle */ dayCycle?: boolean }
@@ -91,7 +97,7 @@ export const STRIKE: Record<StrikeMode, { label: string; short: string; r: numbe
 };
 
 export class Game {
-  input: Input; audio = new Audio(); player: Player; bul: Ballistics; projs: Projectiles; soldiers: Soldier[] = []; vehicles: Vehicle[] = []; drones: Drone[] = []; devices: Device[] = []; rags: Corpse[] = []; structs: Struct[] = []; private shrap: { p: THREE.Vector3; v: THREE.Vector3; life: number; dmg: number; by: Target | null }[] = []; mission: Mission | null = null; cfg!: GameConfig;
+  input: Input; audio = new Audio(); recorder: ClipRecorder; clipSeconds = DEFAULT_CLIP_SECONDS; player: Player; bul: Ballistics; projs: Projectiles; soldiers: Soldier[] = []; vehicles: Vehicle[] = []; drones: Drone[] = []; devices: Device[] = []; rags: Corpse[] = []; structs: Struct[] = []; private shrap: { p: THREE.Vector3; v: THREE.Vector3; life: number; dmg: number; by: Target | null }[] = []; mission: Mission | null = null; cfg!: GameConfig;
   droneCfg: { airframe: DroneKind; payload: PayloadId; camera: CameraId } = (() => {
     const base = { airframe: 'fpv' as DroneKind, payload: 'pg7' as PayloadId, camera: 'analog' as CameraId };
     try {
@@ -111,7 +117,11 @@ export class Game {
   nukeArm = false; nukePoint: THREE.Vector3 | null = null; nukeT = -1; nukeCd = 0; nukeFlash = 0; panic = 0; strikeMode: StrikeMode = 'nuke'; strikes: Missile[] = []; bombers: Bomber[] = []; shot = 0; private nukeBeep = 0; private warBed = 1; private nukeCloud: { p: THREE.Vector3; t: number } | null = null; private nukeColT = 0;
   marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; /** the last forty transmissions, newest last: the radio log panel reads this */ radioLog: { text: string; kind: string; at: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number; at: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
   constructor(public w: World) {
-    this.input = new Input(w.gl.domElement); this.player = new Player(this); this.player.init(); this.bul = new Ballistics(this); this.projs = new Projectiles(this); w.scene.add(this.supplyGroup);
+    this.input = new Input(w.gl.domElement);
+    this.recorder = new ClipRecorder(w.gl.domElement, this.audio);
+    this.recorder.onError = message => this.msg(message, 'warn', 4);
+    this.recorder.onSaved = filename => this.msg(`Clip saved to downloads · ${filename}`, 'good', 4);
+    this.player = new Player(this); this.player.init(); this.bul = new Ballistics(this); this.projs = new Projectiles(this); w.scene.add(this.supplyGroup);
     w.fx.onShell = p => { if (p.distanceToSquared(w.cam.position) < 64) this.audio.play('shell', { pos: p, gain: 0.25, rate: rand(0.8, 1.3) }); };
     // rebinding happens from a menu; the running game picks the new table up when it changes
     addEventListener('zarechensk.binds', () => this.input.setBinds(loadBinds()));
@@ -119,7 +129,12 @@ export class Game {
     const kick = () => { if (!this.paused) this.audio.kick(); }; addEventListener('pointerdown', kick, { passive: true }); addEventListener('keydown', kick); addEventListener('touchstart', kick, { passive: true });
   }
   // partial objects are legal: sandbox tools and the harness change one knob at a time
-  settings(s: Partial<Settings>) { if (s.sens != null) this.sens = s.sens; if (s.fov != null) this.fov = s.fov; if (s.bob != null) this.bobK = s.bob; if (s.volume != null) this.audio.setVolume(s.volume); if (s.quality) this.w.setQuality(s.quality); if (s.res != null) this.w.setRes(s.res); this.w.setExposure(s.bright ?? 1); }
+  settings(s: Partial<Settings>) {
+    if (s.sens != null) this.sens = s.sens; if (s.fov != null) this.fov = s.fov; if (s.bob != null) this.bobK = s.bob;
+    if (s.volume != null) this.audio.setVolume(s.volume); if (s.quality) this.w.setQuality(s.quality); if (s.res != null) this.w.setRes(s.res);
+    if (s.clipSeconds != null) { this.clipSeconds = clampClipSeconds(s.clipSeconds); this.recorder.setDuration(this.clipSeconds); }
+    this.w.setExposure(s.bright ?? 1);
+  }
   async initAudio(progress: (f: number) => void) { await this.audio.init(progress); this.audio.bed('amb_wind', 0.25); this.audio.bed('amb_battle', 0.1); }
   /**
    * Decode the recorded audio while the player is still looking at the loading screen.
@@ -133,7 +148,7 @@ export class Game {
   lock() { try { const r = this.w.gl.domElement.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* touch devices have no pointer lock */ } this.audio.resume(); }
 
   start(cfg: GameConfig) {
-    this.audio.kick(); this.resetWorld(); clearTimeout(this.endT); this.endT = undefined; this.deathT = 0; this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, taken: 0, dronesLost: 0, start: performance.now() }; this.debrief = null; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
+    this.input.takeClipRequest(); this.audio.kick(); this.resetWorld(); clearTimeout(this.endT); this.endT = undefined; this.deathT = 0; this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, taken: 0, dronesLost: 0, start: performance.now() }; this.debrief = null; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
     if (cfg.mode === 'campaign') { const d = MISSIONS.find(m => m.id === cfg.mission) ?? MISSIONS[0]; this.availableDrones = d.drones; if (!this.availableDrones.includes(this.droneCfg.airframe)) this.droneCfg.airframe = this.availableDrones[0]; this.mission = new Mission(this, d, this.checkpoint); this.player.place(d.start[0], d.start[1], d.yaw); for (const s of d.spawn) this.spawn(s); for (let i = 0; i < this.checkpoint; i++) for (const s of d.phases[i].spawns ?? []) this.spawn(s); this.mission.start(); }
     else {
       this.mission = null; this.availableDrones = ['fpv', 'fiber', 'recon', 'bomber', 'shahed'];
@@ -150,6 +165,7 @@ export class Game {
     this.buildCover(); this.makeMap(); this.running = true; this.paused = false; this.last = performance.now(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.frame); this.msg(cfg.mode === 'sandbox' ? 'FREE BATTLE · 16 km² · F6 sandbox tools · M map (Shift-click to redeploy)' : 'Mission started', 'info', 7);
   }
   resetWorld() {
+    this.recorder?.cancel();
     if (this.transport) this.cancelTransport();
     for (const s of this.soldiers) s.remove(); this.soldiers = []; for (const v of this.vehicles) v.remove(); this.vehicles = []; for (const d of [...this.drones]) d.remove(); this.drones = []; for (const d of this.devices) this.w.scene.remove(d.group); this.devices = [];
     for (const r of this.rags) { this.w.scene.remove(r.rig.mesh, r.rig.gun); r.rig.skel.dispose(); } this.rags = []; for (const s of this.structs) s.remove(); this.structs = []; this.shrap.length = 0; this.bul.clear(); this.projs.clear(); this.marks = []; this.artyQueue = []; this.smokes = []; this.fires = []; this.piloting = null; this.missilePilot = null; this.coverGrid.clear(); this.shared = [null, null]; this.audio.stopAll(); this.supplyGroup.clear(); this.supply = []; this.missionSpawned.clear(); this.playerBody = null; this.deathT = 0; this.w.fx.resetDecals();
@@ -530,6 +546,19 @@ export class Game {
   /** Fires are public so ordnance can seed them. */
   addFire(p: THREE.Vector3, t: number, s: number) { this.fires.push({ p: p.clone(), t, s }); }
 
+  /** F4 records a short clip; pressing it again stops early and saves the completed file. */
+  toggleClip() {
+    if (!this.running) return;
+    const status = this.recorder.status;
+    if (status.saving) { this.msg('Clip is being saved', 'info', 2); return; }
+    if (this.paused && !status.active) { this.msg('Resume combat to start a clip', 'info', 2); return; }
+    if (status.active) {
+      if (this.recorder.stop()) this.msg('Clip stopping · download starts when encoding finishes', 'info', 3);
+      return;
+    }
+    if (this.recorder.start(this.clipSeconds)) this.msg(`Recording ${this.clipSeconds}s clip · F4 to stop`, 'good', 3);
+  }
+
   /** Save the current frame as a PNG into the browser's download folder. */
   screenshot() { this.shot = 1; }
   private capture() {
@@ -545,9 +574,12 @@ export class Game {
       x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, h - fs - pad * 2, Math.min(c.width, x.measureText(line).width + pad * 2), fs + pad * 2);
       x.fillStyle = 'rgba(232,236,226,.92)'; x.fillText(line, pad, h - pad);
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `zarechensk-${stamp}.png`;
-      document.body.appendChild(a); a.click(); a.remove();
-      this.msg('Screenshot saved to downloads', 'good', 3);
+      // PNG encoding is asynchronous; do not base64-encode a large canvas on the game loop.
+      c.toBlob(blob => {
+        if (!blob) { this.msg('Screenshot failed', 'warn', 3); return; }
+        downloadBlob(blob, `zarechensk-${stamp}.png`);
+        this.msg('Screenshot saved to downloads', 'good', 3);
+      }, 'image/png');
     } catch { this.msg('Screenshot failed', 'warn', 3); }
   }
 
@@ -854,16 +886,23 @@ export class Game {
 
   // ───────────────────────────── frame
   private frame = (now: number) => {
-    if (!this.running) return; this.raf = requestAnimationFrame(this.frame); const raw = (now - this.last) / 1000; this.last = now; const elapsed = Math.min(1, Math.max(0.0001, raw)); const t0 = performance.now();
+    if (!this.running) return; this.raf = requestAnimationFrame(this.frame);
+    if (this.input.takeClipRequest()) this.toggleClip();
+    const raw = (now - this.last) / 1000; this.last = now;
+    const elapsed = Math.min(1, Math.max(0.0001, raw));
     if (!this.paused && !this.victory) {
       // Keep the small physics steps used on a healthy frame, but do not turn a slow rendered frame
-      // into slow motion. The cap bounds catch-up work if the device is repeatedly unable to keep up.
+      // into slow motion. The one-second cap bounds catch-up work after a long stall.
       let remaining = elapsed;
       while (remaining > 0.0001 && !this.paused && !this.victory) {
         const dt = Math.min(0.05, remaining); this.update(this.dead ? dt * 0.35 : dt); remaining -= dt;
       }
     } else { this.audio.listen(this.w.cam, 0); }
-    this.w.render(this.paused ? 0 : elapsed, this.player.pos); if (this.shot) this.capture(); this.w.govern(performance.now() - t0); this.hudT -= elapsed; if (this.hudT <= 0) { this.hudT = 0.085; this.updateHud(); this.onHud?.(); }
+    this.w.render(this.paused ? 0 : elapsed, this.player.pos);
+    this.recorder.captureFrame();
+    if (this.shot) this.capture();
+    this.w.govern(raw * 1000); // true frame interval, not CPU time
+    this.hudT -= elapsed; if (this.hudT <= 0) { this.hudT = 0.085; this.updateHud(); this.onHud?.(); }
   };
   private update(dt: number) {
     this.time += dt; const I = this.input; this.artyCd = Math.max(0, this.artyCd - dt); this.shakeV *= Math.exp(-dt * 7); this.hitT = Math.max(0, this.hitT - dt);
@@ -950,6 +989,7 @@ export class Game {
       missile: this.missilePilot ? { speed: this.missilePilot.vel.length(), alt: Math.max(0, this.missilePilot.pos.y - this.w.land.h(this.missilePilot.pos.x, this.missilePilot.pos.z)), throttle: this.missilePilot.throttle, range: this.missilePilot.pos.distanceTo(this.missilePilot.target), age: this.missilePilot.age } : null,
       droneCfg: this.droneCfg,
       perf: { fps: Math.round(this.w.fps()), ms: Math.round(this.w.frameMs * 10) / 10 },
+      clip: this.recorder.status,
       res: [this.w.post.w, this.w.post.h], arty: this.artyCd, audio: this.audio.status(), deathWhy: this.deathWhy, nvg: this.nvg, god: this.god, interact: this.interactHint, mode: this.cfg.mode, checkpoint: this.checkpoint, mission: m?.def.name, phase: m ? m.index + 1 : 0, phases: m?.def.phases.length,
       // strategic strike state for the map panel and the countdown banner
       nukeArm: this.nukeArm, nukeT: this.nukeT, nukeCd: this.nukeCd, nukeR: STRIKE[this.strikeMode].r, strikeMode: this.strikeMode,

@@ -6,6 +6,7 @@ import { Hud } from './ui/Hud';
 import { MapCanvas, MapOrders, StrikePanel } from './ui/Map';
 import { TouchControls, isTouchDevice } from './ui/Touch';
 import { MISSIONS } from './game/missions';
+import { DEFAULT_CLIP_SECONDS, clampClipSeconds } from './game/recorder';
 
 const SETTINGS_VERSION = 2;
 type StoredSettings = Partial<Settings> & { version?: number; qualityAuto?: boolean; dynRes?: boolean };
@@ -20,7 +21,7 @@ export default function App() {
   const [pauseTab, setPauseTab] = useState('pause');
   const [audioReady, setAudioReady] = useState(false);
   const [ready, setReady] = useState(false), [load, setLoad] = useState('Initialising renderer'), [audioP, setAudioP] = useState(0), [screen, setScreen] = useState<Screen>(() => { try { return /[#&]s=[A-Za-z0-9\-_]+/.test(location.hash) ? 'sandbox' : 'main'; } catch { return 'main'; } }), [mode, setMode] = useState<'menu' | 'play' | 'pause' | 'map' | 'end'>('menu'), [, setTick] = useState(0), [win, setWin] = useState(false);
-  const [settings, setSettingsState] = useState<Settings>({ sens: 1, fov: 78, volume: 0.8, quality: 'medium', bob: 1, res: 0.8, bright: 1 });
+  const [settings, setSettingsState] = useState<Settings>({ sens: 1, fov: 78, volume: 0.8, quality: 'medium', bob: 1, res: 0.8, bright: 1, clipSeconds: DEFAULT_CLIP_SECONDS });
   const attract = useRef(0), modeRef = useRef(mode); modeRef.current = mode;
   const setSettings = (s: Settings) => { setSettingsState(s); G.current?.settings(s); localStorage.setItem('zarechensk.settings', JSON.stringify({ ...s, version: SETTINGS_VERSION })); };
   useEffect(() => { try {
@@ -28,6 +29,7 @@ export default function App() {
     if (!saved) return;
     const { version, qualityAuto, dynRes, ...savedValues } = saved;
     const loaded: Settings = { ...settings, ...savedValues };
+    loaded.clipSeconds = clampClipSeconds(loaded.clipSeconds);
     // Unversioned Auto/dynamic-resolution profiles and the old high/100% baseline predate the
     // fixed graphics defaults. Versioned settings are manual choices and must survive reloads.
     const legacyProfile = version == null && (qualityAuto !== undefined || dynRes !== undefined || (saved.quality === 'high' && saved.res === 1));

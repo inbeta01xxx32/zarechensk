@@ -153,6 +153,9 @@
 /* frame-time readout: the fastest way to tell rendering lag from network lag */
 .fps-tag{position:fixed;right:8px;bottom:6px;z-index:14;padding:2px 8px;background:rgba(8,10,9,.5);border:1px solid #242922;color:#6f7568;font-size:8px;letter-spacing:.16em;pointer-events:none}
 .fps-tag.low{color:#d98a78;border-color:#4a2721}
+.clip-status{position:fixed;right:8px;bottom:24px;z-index:14;padding:4px 8px;background:rgba(8,10,9,.78);border:1px solid #4a2721;color:#ef9b88;font:8px 'PT Mono',monospace;letter-spacing:.12em;pointer-events:none}
+.clip-status i{display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:#ef6657;box-shadow:0 0 6px #ef6657;animation:osdblink 1s steps(2) infinite}
+.clip-status.saving{color:#c4c8b6;border-color:#3b4234}
 
 
 
