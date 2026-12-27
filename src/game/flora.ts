@@ -2,12 +2,56 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fx, U, type Shader } from './fx';
 import { tex } from './assets';
-import { HALF, Land, POIS, ROADS, riverX, WATER, WORLD } from './land';
+import { CN, HALF, Land, POIS, ROADS, riverX, WATER, WORLD } from './land';
 import type { Phys, Tree } from './phys';
-import { fbm, noise, rng } from './util';
+import { clamp, fbm, noise, rng } from './util';
 
 const TYPES = ['fir', 'pine', 'birch', 'snag'] as const;
 const NEAR_MAX = 900, CELLN = 8, CELLM = WORLD / CELLN;
+
+const TRENCH_REACH = 4.5;
+
+/**
+ * Visual-only trench data for the grass shader. Red is distance to the nearest segment, green is
+ * entrance clearance. Polylines have entrances at their ends; their intermediate bends are not doors.
+ */
+function makeTrenchTexture(land: Land) {
+  const data = new Uint8Array(CN * CN * 2);
+  for (let k = 0; k < CN * CN; k++) data[k * 2] = 255;
+  const bounds = (x0: number, z0: number, x1: number, z1: number, r: number) => ({
+    i0: Math.max(0, Math.floor((Math.min(x0, x1) - r + HALF) / 2)),
+    i1: Math.min(CN - 1, Math.ceil((Math.max(x0, x1) + r + HALF) / 2)),
+    j0: Math.max(0, Math.floor((Math.min(z0, z1) - r + HALF) / 2)),
+    j1: Math.min(CN - 1, Math.ceil((Math.max(z0, z1) + r + HALF) / 2)),
+  });
+  for (const s of land.trenches) {
+    const [x0, z0, x1, z1] = s, b = bounds(x0, z0, x1, z1, TRENCH_REACH);
+    const dx = x1 - x0, dz = z1 - z0, l2 = dx * dx + dz * dz;
+    for (let j = b.j0; j <= b.j1; j++) for (let i = b.i0; i <= b.i1; i++) {
+      const x = i * 2 - HALF + 1, z = j * 2 - HALF + 1;
+      const t = l2 ? clamp(((x - x0) * dx + (z - z0) * dz) / l2, 0, 1) : 0;
+      const d = Math.hypot(x - x0 - dx * t, z - z0 - dz * t), k = (j * CN + i) * 2;
+      const v = Math.min(255, Math.round(d / TRENCH_REACH * 255));
+      if (v < data[k]) data[k] = v;
+    }
+  }
+  const entrance = (cx: number, cz: number) => {
+    const b = bounds(cx, cz, cx, cz, 9);
+    for (let j = b.j0; j <= b.j1; j++) for (let i = b.i0; i <= b.i1; i++) {
+      const x = i * 2 - HALF + 1, z = j * 2 - HALF + 1;
+      if ((x - cx) ** 2 + (z - cz) ** 2 <= 81) data[(j * CN + i) * 2 + 1] = 255;
+    }
+  };
+  for (const line of land.trenchLines) if (line.length) {
+    entrance(line[0][0], line[0][1]);
+    entrance(line[line.length - 1][0], line[line.length - 1][1]);
+  }
+  const texture = new THREE.DataTexture(data, CN, CN, THREE.RGFormat, THREE.UnsignedByteType);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
 interface Near { wood: THREE.InstancedMesh; leaf: THREE.InstancedMesh | null; view: number; all: number; m: Float32Array; c: Float32Array | null }
 
 /** Card with its base at the origin, extending along +y then oriented; normals puffed from the crown centre. */
@@ -48,7 +92,7 @@ function birchBark() {
 
 export class Flora {
   group = new THREE.Group(); trees: Tree[] = []; near: Near[] = []; private last = new THREE.Vector3(1e9, 0, 0); private lf = new THREE.Vector3(); dirty = true; imp = new THREE.Group(); private cells: { m: THREE.Mesh; x: number; z: number; a: THREE.InstancedBufferAttribute }[] = []; private where: number[] = []; grass!: THREE.Mesh; private grassMat!: THREE.MeshLambertMaterial; treeFar = 4000; shadowR = 80;
-  private geos = TYPES.map((_, i) => makeTree(i)); private grassU = { uRad: { value: 60 }, uHgt: { value: null as unknown }, uCtl: { value: null as unknown } };
+  private geos = TYPES.map((_, i) => makeTree(i)); private grassU = { uRad: { value: 60 }, uHgt: { value: null as unknown }, uCtl: { value: null as unknown }, uTrench: { value: null as unknown } };
   falling: { t: Tree; g: THREE.Group; ax: THREE.Vector3; a: number; v: number }[] = [];
   private mats: { wood: THREE.Material[]; leaf: THREE.Material[] };
   constructor(private land: Land, private phys: Phys, private gl: THREE.WebGLRenderer) {
@@ -126,19 +170,24 @@ export class Flora {
   }
 
   private buildGrass() {
+    this.grassU.uTrench.value = makeTrenchTexture(this.land);
     const q: THREE.BufferGeometry[] = []; for (let i = 0; i < 2; i++) { const p = new THREE.PlaneGeometry(1.15, 0.62, 1, 1); p.translate(0, 0.27, 0); p.rotateY(i * 1.57); const u = p.attributes.uv; for (let k = 0; k < u.count; k++) u.setXY(k, 0.505 + u.getX(k) * 0.49, u.getY(k) * 0.485 + 0.006); const n = p.attributes.normal; for (let k = 0; k < n.count; k++) n.setXYZ(k, 0, 1, 0); q.push(p); }
     const base = mergeGeometries(q)!; const g = new THREE.InstancedBufferGeometry(); g.index = base.index; for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, base.attributes[k]);
     const N = 34000, a = new Float32Array(N * 4), r = rng(3); for (let i = 0; i < N; i++) a.set([r(), r(), r(), r()], i * 4); g.setAttribute('iR', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = N;
     this.grassMat = fx(new THREE.MeshLambertMaterial({ map: tex.foliage, alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), {
       key: 'grass', snow: 0, uniforms: { ...this.grassU, uEye: U.uEye }, patch: s => {
         s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-          attribute vec4 iR; uniform sampler2D uHgt, uCtl; uniform float uRad, uTime, uWind, uSnow; uniform vec3 uEye; varying vec3 vT, vG;
+          attribute vec4 iR; uniform sampler2D uHgt, uCtl, uTrench; uniform float uRad, uTime, uWind, uSnow; uniform vec3 uEye; varying vec3 vT, vG;
           float hAt( vec2 p ) { vec2 q = ( p + 2048. ) * .5; ivec2 i = ivec2( floor( q ) ); vec2 f = fract( q ); return mix( mix( texelFetch( uHgt, i, 0 ).r, texelFetch( uHgt, i + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uHgt, i + ivec2( 0, 1 ), 0 ).r, texelFetch( uHgt, i + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }`)
           .replace('#include <begin_vertex>', `vec2 gp = iR.xy * uRad * 2.; gp = mod( gp - uEye.xz, uRad * 2. ) - uRad + uEye.xz; float gd = distance( gp, uEye.xz );
           vec4 gc = texture2D( uCtl, ( gp + 2048. ) / 4096. ); float pn = texture2D( uCtl, gp * .0021 ).g;
-          float dens = 1. - smoothstep( .10, .42, max( max( gc.r, gc.g ), gc.a ) ) - gc.b * .72; float gs = step( iR.z, dens ) * ( .6 + .75 * iR.w ) * ( 1. - smoothstep( uRad * .72, uRad, gd ) ) * step( abs( gp.x ), 2040. ) * step( abs( gp.y ), 2040. ) * ( .75 + pn * .6 );
+          vec2 tm = texture2D( uTrench, ( gp + 2048. ) / 4096. ).rg; float td = tm.r * 4.5;
+          float dens = 1. - smoothstep( .10, .42, max( max( gc.r, gc.g ), gc.a ) ) - gc.b * .72;
+          float keep = smoothstep( 2.6, 4.5, td ) * ( 1. - smoothstep( .12, .72, tm.g ) );
+          float gs = step( iR.z, dens ) * keep * ( .6 + .75 * iR.w ) * ( 1. - smoothstep( uRad * .72, uRad, gd ) ) * step( abs( gp.x ), 2040. ) * step( abs( gp.y ), 2040. ) * ( .75 + pn * .6 );
           float ca = cos( iR.w * 31. ), sa = sin( iR.w * 31. ); vec3 q = position * gs; q.xz = mat2( ca, sa, -sa, ca ) * q.xz; float sw = max( position.y, 0. ) * gs;
-          float gy = hAt( gp ); if ( gy < 5.5 || gs <= 0. ) gy -= 900.;
+          float gy = hAt( gp ), de = td - 1.95;
+          gy += -1.85 * ( 1. - smoothstep( .72, 1.3, td ) ) + .42 * exp( -de * de * 2.6 ); if ( gy < 5.5 || gs <= 0. ) gy -= 900.;
           q.xz += sw * uWind * ( .16 * sin( uTime * 1.7 + gp.x * .22 + gp.y * .17 ) + .07 * sin( uTime * 4.1 + gp.x * 1.3 ) + .12 );
           vec3 transformed = vec3( gp.x, gy - uSnow * .12, gp.y ) + q; vG = vec3( position.xy, iR.w ); vT = mix( vec3( .56, .60, .42 ), vec3( .92, .84, .64 ), iR.w ) * ( .30 + .75 * smoothstep( -.05, .5, position.y ) );`);
         s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vT, vG; uniform float uSnow, uWet;').replace('#include <color_fragment>', 'diffuseColor.rgb *= vT * ( 1. - .25 * uWet ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .72, .76, .8 ), uSnow * .5 );').replace('#include <alphatest_fragment>', 'diffuseColor.a = ( diffuseColor.a - alphaTest ) / max( fwidth( diffuseColor.a ), .0001 ) + .5; diffuseColor.a *= smoothstep( .0, .22, vG.x * ( .5 - vG.y ) + .25 ) * smoothstep( 1., .72, abs( vG.x ) ); if ( diffuseColor.a < .36 ) discard;').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );');
