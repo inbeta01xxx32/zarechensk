@@ -1,5 +1,49 @@
 # Changelog
 
+## Round 9 — non-omniscient AI, honest blind fire, clean hotkeys, no destructible buildings
+
+### NPCs no longer know where you are the instant you shoot
+
+A rifle shot used to broadcast your exact position to every enemy inside a 260 m radius: the round's report
+called `noise()`, which instantly set each soldier's awareness to full and pinned `lastKnown` to your muzzle.
+Sniping from distance was punished because the moment a round went out, every distant NPC snapped to you and
+opened fire. That is gone.
+
+* **Sound carries a guess, not a lock.** `Game.noise()` now records a *guess* — an estimated area the
+  shooter probably is, derived from the sound's direction and distance — and raises awareness only partially.
+  It never hands over an exact position, and it never grants a visual lock.
+* **A sighting has to hold.** A visual contact now needs to be maintained for a brief moment before it becomes
+  a confirmed, squad-shareable contact. A flicker of movement does not instantly alert the whole fireteam.
+* **Radio shouts are directions, not tags.** `hearContact()` gives a direction and a rough area, not an exact
+  location.
+* **Shot noise radius cut.** The player's unsuppressed report radius drops from 260 m to 150 m and the
+  suppressed radius from 75 m to 55 m, so a distant suppressed or sniper shot barely registers at all.
+
+### Blind fire shoots at an estimate, not at "where you definitely are"
+
+When an NPC cannot actually see its target, it now fires at the **guess** — the estimated area from the last
+sound or glimpse — never at the exact remembered spot. Blind-fire accuracy is cut roughly to a quarter of its
+former value, and a guess is abandoned after a few seconds of no fresh evidence, so NPCs stop pumping rounds
+into a location they have no eyes on.
+
+### Fireteam hotkeys moved off occupied keys
+
+`N` (night vision) and `H` (bandage) were also the suppress and hold keys. The fireteam order keys are now:
+
+* **Hold position** → **L** (was H)
+* **Suppress** → **P** (was N)
+* **Flank** → **O** (was J)
+
+`N` is now night vision only, `H` is bandage/jammer only, and `J` is free again. The on-screen controls, the
+touch SUPPRESS button and the keybind labels all follow.
+
+### Destructible buildings removed
+
+The sandbox barn, house and tower structures (and the whole `Struct` / `destruction.ts` system) are gone.
+They were marginal — buildings you could shoot apart that added no gameplay — so they are deleted outright,
+including their bullet-collision, explosion-damage, nuke-damage, shrapnel and cull paths. Explosion shrapnel
+that hit *people* is unaffected.
+
 ## Round 8 — the broad material change is reverted; AK-74M and PKM only
 
 The previous attempt rebuilt the materials for five weapons and, in doing so, changed the look of guns that
