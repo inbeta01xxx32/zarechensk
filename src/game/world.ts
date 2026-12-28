@@ -90,10 +90,11 @@ export class World {
   /** Nothing is drawn past the distance at which fog has fully absorbed it. */
   private reach() { const d = 2.4 / (this.scene.fog as THREE.FogExp2).density; this.far = Math.min(this.q.far, d); this.flora.treeFar = Math.min(this.q.trees, d); this.flora.dirty = true; }
   setQuality(q: Quality, force = false) { if (q === this.quality && this.inited && !force) return; this.quality = q; const s = this.q = Q[q]; if (!this.sky) return; this.sky.setShadow(s.shadow, s.sr, s.soft); this.flora.setGrass(s.grass, s.gr); this.flora.shadowR = s.sr; U.uNear.value = s.near; this.post.samples = s.msaa; this.post.compact = !s.hdr; this.post.useAO = s.ao; this.post.useBloom = s.bloom; this.post.bloomN = s.bn; this.post.u.fxaa.value = s.msaa ? 0 : 1; this.fx.quality = s.parts; this.fx.setWeatherCount(s.wx); this.terrain.detail = s.det; this.terrain.setAniso(s.an); this.reach(); this.resize(); }
-  /** Temporarily cap capture resolution without changing the gameplay preset or post-processing. */
+  /** Cap capture resolution and add a subtle action-camera lens without changing the gameplay preset. */
   setRecording(on: boolean) {
     if (on === this.recording) return;
     this.recording = on;
+    this.post.u.clipLens.value = on ? 1 : 0;
     this.resize();
   }
   get clipRecording() { return this.recording; }
