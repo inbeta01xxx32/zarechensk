@@ -114,7 +114,7 @@ export class Game {
   private sandboxRnd: () => number = Math.random; private sandboxDeployment: SandboxDeployment | null = null; transport: TransportCutscene | null = null;
   // ── strategic strike
   nukeArm = false; nukePoint: THREE.Vector3 | null = null; nukeT = -1; nukeCd = 0; nukeFlash = 0; panic = 0; strikeMode: StrikeMode = 'nuke'; strikes: Missile[] = []; bombers: Bomber[] = []; shot = 0; private nukeBeep = 0; private warBed = 1; private nukeCloud: { p: THREE.Vector3; t: number } | null = null; private nukeColT = 0;
-  marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; /** the last forty transmissions, newest last: the radio log panel reads this */ radioLog: { text: string; kind: string; at: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number; at: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; terrainGrid = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
+  marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; /** the last forty transmissions, newest last: the radio log panel reads this */ radioLog: { text: string; kind: string; at: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number; at: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; thermal = false; terrainGrid = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
   constructor(public w: World) {
     this.input = new Input(w.gl.domElement);
     this.recorder = new ClipRecorder(w.gl.domElement, this.audio);
@@ -148,7 +148,7 @@ export class Game {
   lock() { try { const r = this.w.gl.domElement.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* touch devices have no pointer lock */ } this.audio.resume(); }
 
   start(cfg: GameConfig) {
-    this.input.takeClipRequest(); this.audio.kick(); this.resetWorld(); clearTimeout(this.endT); this.endT = undefined; this.deathT = 0; this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, taken: 0, dronesLost: 0, start: performance.now() }; this.debrief = null; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
+    this.input.takeClipRequest(); this.audio.kick(); this.resetWorld(); clearTimeout(this.endT); this.endT = undefined; this.deathT = 0; this.cfg = cfg; this.infinite = cfg.infinite; this.bottomless = cfg.bottomless; this.night = cfg.sky === 'night'; this.aiErr = 1.15 / cfg.difficulty; this.dmgK = 0.62 / cfg.difficulty; this.sight = cfg.sky === 'night' ? 260 : cfg.weather === 'fog' ? 150 : cfg.weather === 'snow' ? 240 : 350; this.w.env(cfg.sky, cfg.weather, cfg.winter); this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.thermal = false; this.nvg = false; this.dead = this.victory = false; this.time = 0; this.checkpoint = cfg.checkpoint ?? 0; this.stats = { kills: 0, droneKills: 0, shots: 0, vehKills: 0, score: 0, taken: 0, dronesLost: 0, start: performance.now() }; this.debrief = null; this.player.reset(); this.audio.war = cfg.mode === 'sandbox' ? 0.55 : 0.8;
     if (cfg.mode === 'campaign') { const d = MISSIONS.find(m => m.id === cfg.mission) ?? MISSIONS[0]; this.availableDrones = d.drones; if (!this.availableDrones.includes(this.droneCfg.airframe)) this.droneCfg.airframe = this.availableDrones[0]; this.mission = new Mission(this, d, this.checkpoint); this.player.place(d.start[0], d.start[1], d.yaw); for (const s of d.spawn) this.spawn(s); for (let i = 0; i < this.checkpoint; i++) for (const s of d.phases[i].spawns ?? []) this.spawn(s); this.mission.start(); }
     else {
       this.mission = null; this.availableDrones = ['fpv', 'fiber', 'recon', 'bomber', 'shahed'];
@@ -297,7 +297,7 @@ export class Game {
     if (s.f === 1) { if (by === this.player || (by && this.piloting && !this.piloting.ai)) { this.stats.kills++; this.player.kills++; this.stats.score += 100; } this.mission?.event('kill', s); } else if (by === this.player) this.stats.score -= 100; }
   vehKilled(v: Vehicle, by: Target | null) { if (v.f === 1) { this.stats.vehKills++; this.stats.score += 400; this.msg(`${v.tag ? 'TARGET DESTROYED' : 'VEHICLE DESTROYED'} · ${v.type.toUpperCase()}`, 'good', 3); this.mission?.event('destroy', v); if (by && !this.piloting?.ai && (by === this.player || (by as unknown) === this.piloting)) this.mission?.event('dronekill', v); } }
   droneKilled(by: Target | null) { this.stats.droneKills++; this.stats.score += 150; if (by === this.player) this.msg('HOSTILE DRONE DOWN', 'good', 2); }
-  droneGone(d: Drone) { if (d.f === 0) this.stats.dronesLost++; if (this.piloting === d) { this.piloting = null; this.player.vm.root.visible = !this.player.veh && this.player.alive; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.w.post.u.sig.value = 1; this.msg('Drone link closed', 'info', 2); if (this.w?.cam) { this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); } } }
+  droneGone(d: Drone) { if (d.f === 0) this.stats.dronesLost++; if (this.piloting === d) { this.piloting = null; this.player.vm.root.visible = !this.player.veh && this.player.alive; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.thermal = false; this.w.post.u.sig.value = 1; this.msg('Drone link closed', 'info', 2); if (this.w?.cam) { this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); } } }
   /** Map orders: click a teammate to select, click ground to send the selected teammate (or the nearby fireteam) to attack or defend. */
   cmdMode: CmdMode = 'attack'; selMate: Soldier | null = null; cmdMarks: { x: number; z: number; kind: CmdMode; t: number }[] = [];
   mapClick(x: number, z: number) {
@@ -343,7 +343,7 @@ export class Game {
   }
   playerDied(by: Target | null, why: string) {
     if (this.dead) return; // bleeding out after the killing hit must not re-run the death sequence
-    this.dead = true; this.deathWhy = why + (by && 'type' in by ? ' · ' + (by as { type?: string }).type : ''); if (this.piloting) { this.piloting.piloted = false; this.piloting = null; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.w.post.u.sig.value = 1; } if (this.missilePilot) this.endMissilePilot(false); this.audio.concuss(0.7);
+    this.dead = true; this.deathWhy = why + (by && 'type' in by ? ' · ' + (by as { type?: string }).type : ''); if (this.piloting) { this.piloting.piloted = false; this.piloting = null; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.thermal = false; this.w.post.u.sig.value = 1; } if (this.missilePilot) this.endMissilePilot(false); this.audio.concuss(0.7);
     this.player.vm.root.visible = false; this.spawnPlayerBody(by); this.deathT = 0; this.recordRunStats(false);
     clearTimeout(this.endT); this.endT = setTimeout(() => this.onEnd?.(false), 2600);
   }
@@ -415,9 +415,9 @@ export class Game {
     const t = type ?? this.droneCfg.airframe; if (this.dead || this.missilePilot || this.player.veh && this.player.gunner) return; if (this.piloting) { this.exitDrone(); return; }
     if (!this.availableDrones.includes(t)) { this.msg(`${DRONE[t].name} is not available in this operation`, 'warn', 3); return; }
     if (PAYLOADS[this.droneCfg.payload].mass > DRONE[t].lift) { this.msg(`${PAYLOADS[this.droneCfg.payload].short} is too heavy for the ${DRONE[t].short} · ${DRONE[t].lift} kg lift · fit a higher-lift airframe`, 'warn', 4); return; }
-    const p = this.player.pos.clone().add(V(0, 1.4, 0)); const d = new Drone(this, t, p, this.player.yaw, 0, false); d.payload = this.droneCfg.payload; d.payloadCount = PAYLOADS[d.payload].count; d.camBay = this.droneCfg.camera; d.piloted = true; d.thermal = CAMERAS[d.camBay].thermal; this.drones.push(d); d.external = t === 'shahed'; this.piloting = d; this.player.ads = 0; this.player.vm.root.visible = false; this.w.post.u.mode.value = t === 'recon' || t === 'bomber' || t === 'shahed' ? View.Recon : View.FPV; U.uThermal.value = 0; this.w.post.u.sig.value = 1; this.w.cam.fov = DRONE[t].fov; this.w.cam.updateProjectionMatrix(); this.msg(`${DRONE[t].name} airborne · ${PAYLOADS[d.payload].name} · F to return${t === 'fpv' || t === 'fiber' ? ' · V acro · LMB/X detonate' : ' · RMB drop · G mark'}${t === 'shahed' ? ' · MOUSE steer · W/S throttle · SPACE/CTRL climb' : ''}${d.camBay === 'thermal' ? ' · Z thermal' : ''}`, 'info', 6);
+    const p = this.player.pos.clone().add(V(0, 1.4, 0)); const d = new Drone(this, t, p, this.player.yaw, 0, false); d.payload = this.droneCfg.payload; d.payloadCount = PAYLOADS[d.payload].count; d.camBay = this.droneCfg.camera; d.piloted = true; d.thermal = CAMERAS[d.camBay].thermal; this.drones.push(d); d.external = t === 'shahed'; this.piloting = d; this.player.ads = 0; this.player.vm.root.visible = false; this.w.post.u.mode.value = t === 'recon' || t === 'bomber' || t === 'shahed' ? View.Recon : View.FPV; U.uThermal.value = 0; this.thermal = false; this.w.post.u.sig.value = 1; this.w.cam.fov = DRONE[t].fov; this.w.cam.updateProjectionMatrix(); this.msg(`${DRONE[t].name} airborne · ${PAYLOADS[d.payload].name} · F to return${t === 'fpv' || t === 'fiber' ? ' · V acro · LMB/X detonate' : ' · RMB drop · G mark'}${t === 'shahed' ? ' · MOUSE steer · W/S throttle · SPACE/CTRL climb' : ''}${d.camBay === 'thermal' ? ' · Z thermal' : ''}`, 'info', 6);
   }
-  exitDrone() { const d = this.piloting; if (!d) return; d.piloted = false; d.stick = { x: 0, y: 0, z: 0, mx: 0, my: 0 }; d.thr = 0.4; this.piloting = null; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.w.post.u.sig.value = 1; this.player.vm.root.visible = !this.player.veh && this.player.alive; this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); this.msg(d.type === 'shahed' ? 'Fixed-wing link released · aircraft continuing' : 'Goggles off. Drone holding position', 'info', 2); }
+  exitDrone() { const d = this.piloting; if (!d) return; d.piloted = false; d.stick = { x: 0, y: 0, z: 0, mx: 0, my: 0 }; d.thr = 0.4; this.piloting = null; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.thermal = false; this.w.post.u.sig.value = 1; this.player.vm.root.visible = !this.player.veh && this.player.alive; this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); this.msg(d.type === 'shahed' ? 'Fixed-wing link released · aircraft continuing' : 'Goggles off. Drone holding position', 'info', 2); }
   detonate() { const d = this.piloting; if (d && (d.type === 'fpv' || d.type === 'fiber')) d.boom(d.pos); }
   markAtReticle() {
     const c = this.w.cam, d = V(0, 0, -1).applyQuaternion(c.quaternion); const h = this.w.phys.ray(c.position.x, c.position.y, c.position.z, d.x, d.y, d.z, 1400); let p = h ? V(h.x, h.y, h.z) : c.position.clone().addScaledVector(d, 400); let tag: string | undefined; const e = this.hitBody(c.position.x, c.position.y, c.position.z, d.x, d.y, d.z, h ? h.t + 1 : 1400, this.piloting, 0, 1.4); if (e) { const veh = [...this.vehicles].filter(v => v.alive && v.f === 1).sort((a, b) => a.chest(V()).distanceTo(p) - b.chest(V()).distanceTo(p))[0]; if (veh && veh.chest(V()).distanceTo(p) < 8) { p = veh.chest(V()); tag = veh.tag; veh.marked = 90; } }
@@ -515,14 +515,14 @@ export class Game {
     const from = V(p.x + Math.cos(a) * back, this.w.land.h(p.x + Math.cos(a) * back, p.z + Math.sin(a) * back) + 180, p.z + Math.sin(a) * back);
     const to = V(p.x, this.w.land.h(p.x, p.z), p.z), missile = new Missile(this, 'cruise', to, from, 220, 18);
     missile.enableManual(); this.strikes.push(missile); this.missilePilot = missile; this.nukeArm = false; this.nukePoint = null;
-    this.player.ads = 0; this.player.vm.root.visible = false; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.w.post.u.sig.value = 1; this.w.cam.fov = 70; this.w.cam.updateProjectionMatrix();
+    this.player.ads = 0; this.player.vm.root.visible = false; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.thermal = false; this.w.post.u.sig.value = 1; this.w.cam.fov = 70; this.w.cam.updateProjectionMatrix();
     this.radio('Manual cruise missile away. Mouse steers, W/S throttle, Space/Ctrl climb or dive, X detonate, F return to your body.');
     this.audio.play('launch', { bus: 'ui', gain: 0.45, rate: 0.85 });
     this.mission?.event('nuke', 'missile');
   }
   missileEnded(m: Missile) { if (this.missilePilot === m) this.endMissilePilot(false); }
   endMissilePilot(continueFlight = true) {
-    if (!this.missilePilot) return; this.missilePilot = null; this.player.vm.root.visible = !this.player.veh && this.player.alive; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); this.w.post.u.sig.value = 1;
+    if (!this.missilePilot) return; this.missilePilot = null; this.player.vm.root.visible = !this.player.veh && this.player.alive; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.thermal = false; this.w.cam.fov = this.fov; this.w.cam.updateProjectionMatrix(); this.w.post.u.sig.value = 1;
     if (continueFlight) this.msg('Back at your body · missile continuing on its last heading', 'info', 3);
   }
   /** A bomber run: the aircraft is visible, the bomb is visible, and the weapon is nuclear. */
@@ -670,6 +670,8 @@ export class Game {
     if (this.piloting) { this.exitDrone(); return; } if (this.player.veh) { this.player.exitVehicle(); return; }
     this.interactTarget()?.f(); this.updateHint();
   }
+  /** Turn the player's SVD thermal scope off — called when mounting a vehicle, where the scope is not in use. */
+  disableThermal() { if (!this.thermal) return; this.thermal = false; U.uThermal.value = 0; this.w.post.u.mode.value = View.Normal; }
   interactHint = ''; supplyPoints: THREE.Vector3[] = [];
   private buildSupplies() {
     if (!assetModels.ammo_box) return; const { geo, mat } = flatten(assetModels.ammo_box); const im = new THREE.InstancedMesh(geo, mat, this.supplyPoints.length); const M = new THREE.Matrix4();
@@ -792,7 +794,7 @@ export class Game {
     ural.driver = null; ural.order = null; ural.path = []; ural.taxi = false; ural.speed = 0;
     this.player.enterVehicle(ural); this.player.pos.copy(ural.pos); this.player.pos.y += 0.4; this.player.yaw = yaw; this.player.pitch = -0.08;
     this.transport = { ural, start: start.clone(), end: end.clone(), playerEnd, elapsed: 0, duration: 7 };
-    this.nvg = false; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0;
+    this.nvg = false; this.w.post.u.mode.value = View.Normal; U.uThermal.value = 0; this.thermal = false;
     this.w.cam.fov = 55; this.w.cam.updateProjectionMatrix();
     this.msg('URAL-4320 · TRANSPORTING TO THE BATTLEFIELD', 'radio', 7);
   }
@@ -928,6 +930,12 @@ export class Game {
     if (this.nukeCloud) this.nukeColumn(dt);
     if (I.hit('Digit8')) this.launchDrone(); if (I.hit('Digit9') && !this.piloting && !this.missilePilot) { const L = this.availableDrones.length ? this.availableDrones : Object.keys(DRONE) as DroneKind[]; this.setDroneCfg({ airframe: L[(L.indexOf(this.droneCfg.airframe) + 1) % L.length] }); this.msg(`Drone selected: ${DRONE[this.droneCfg.airframe].name} · ${PAYLOADS[this.droneCfg.payload].name}`, 'info', 2.5); }
     if (I.hit('F2') || I.hit('PrintScreen')) this.screenshot(); if (I.hit('KeyF')) this.interact(); if (I.hit('KeyN') && !this.piloting && !this.missilePilot) { this.nvg = !this.nvg; this.w.post.u.mode.value = this.nvg ? View.NVG : View.Normal; }
+    // SVD thermal scope: Z turns it on while ADS-scoped with a thermal-fitted SVD, and off at any time.
+    // Mutually exclusive with the drone's Z (piloting); player.ts gates prone on not-scoped and not-thermal.
+    if (I.hit('KeyZ') && !this.piloting && !this.missilePilot && !this.player.veh && (this.thermal || (this.player.scoped() && this.player.gun.thermal))) {
+      this.thermal = !this.thermal; U.uThermal.value = this.thermal ? 1 : 0; this.w.post.u.mode.value = this.thermal ? View.Thermal : (this.nvg ? View.NVG : View.Normal);
+      this.msg(this.thermal ? 'SVD thermal scope ON · Z to switch off' : 'SVD thermal scope off', 'info', 2);
+    }
     if (I.hit('KeyZ') && this.piloting) {
       const d = this.piloting, hasHead = CAMERAS[d.camBay].thermal;
       if (hasHead) { d.thermal = !d.thermal; U.uThermal.value = d.thermal ? 1 : 0; this.w.post.u.mode.value = d.thermal ? View.Thermal : d.type === 'recon' || d.type === 'bomber' || d.type === 'shahed' ? View.Recon : View.FPV; }
@@ -996,7 +1004,7 @@ export class Game {
       droneCfg: this.droneCfg,
       perf: { fps: Math.round(this.w.fps()), ms: Math.round(this.w.frameMs * 10) / 10 },
       clip: this.recorder.status,
-      res: [this.w.post.w, this.w.post.h], arty: this.artyCd, audio: this.audio.status(), deathWhy: this.deathWhy, nvg: this.nvg, god: this.god, interact: this.interactHint, mode: this.cfg.mode, checkpoint: this.checkpoint, mission: m?.def.name, phase: m ? m.index + 1 : 0, phases: m?.def.phases.length,
+      res: [this.w.post.w, this.w.post.h], arty: this.artyCd, audio: this.audio.status(), deathWhy: this.deathWhy, nvg: this.nvg, thermal: this.thermal, god: this.god, interact: this.interactHint, mode: this.cfg.mode, checkpoint: this.checkpoint, mission: m?.def.name, phase: m ? m.index + 1 : 0, phases: m?.def.phases.length,
       // strategic strike state for the map panel and the countdown banner
       nukeArm: this.nukeArm, nukeT: this.nukeT, nukeCd: this.nukeCd, nukeR: STRIKE[this.strikeMode].r, strikeMode: this.strikeMode,
       inbound: this.strikes.filter(m => m !== this.missilePilot).length, inboundEta: this.strikes.reduce((a, m) => m === this.missilePilot ? a : Math.min(a, m.eta), 99), inboundKind: this.strikes.find(m => m !== this.missilePilot)?.kind ?? null, bombers: this.bombers.length, nukePoint: this.nukePoint ? [this.nukePoint.x, this.nukePoint.z] : null, nukeGrid: this.nukePoint ? this.gridRef(this.nukePoint) : null, flash: this.nukeFlash, ceasefire: this.ceasefire,

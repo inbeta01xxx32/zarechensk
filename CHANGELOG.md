@@ -1,5 +1,24 @@
 # Changelog
 
+## Round 11 — thermal vision for the SVD
+
+Thermal could only be reached through a drone's camera head. The SVD now takes a clip-on thermal
+scope in the weapon loadout, so a marksman can see heat through darkness, foliage and smoke without
+launching an aircraft.
+
+* **Thermal scope option (SVD only).** The armoury's SVD configuration gains a **THERMAL SCOPE**
+  toggle, alongside finish, optic, suppressor and extended magazine. It persists in the saved loadout
+  and is sanitized on load, so a non-SVD weapon can never carry it.
+* **Toggle with Z while ADS.** With a thermal-fitted SVD, pressing `Z` while ADS-scoped switches the
+  view to thermal; press it again to return to the normal optic. This mirrors the drone's `Z` thermal
+  toggle. `Z` also turns thermal **off** at any time, even after switching to another weapon.
+* **No key clash.** `Z` was the prone toggle; it is now gated so it only goes prone when not
+  ADS-scoped and thermal is off, leaving it free for the thermal toggle in exactly the moments that
+  matter.
+* **Clean transitions.** Thermal switches off automatically when you mount a vehicle, enter a drone or
+  missile, or die, and resets on deployment — so it never leaks into a view mode that has no scope.
+* **On-screen indicator.** A THERMAL · SVD tag appears under the compass while the scope is active.
+
 ## Round 10 — sightings hold before they alert, a terrain grid, and a compass heading
 
 ### A sighting actually has to hold now
