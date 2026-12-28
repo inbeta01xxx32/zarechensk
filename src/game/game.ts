@@ -8,7 +8,6 @@ import { VEH, Vehicle, type VehKind } from './vehicles';
 import { Missile } from './missile';
 import { CAMERAS, Drone, DRONE, PAYLOADS, type CameraId, type DroneKind, type PayloadId } from './drones';
 import { Ballistics, Projectiles, GUN, type Target } from './combat';
-import { Struct, type StructKind } from './destruction';
 import { Ragdoll, Rig } from './rig';
 import { View } from './post';
 import { U } from './fx';
@@ -27,13 +26,13 @@ export type Binds = Record<string, string>;
 export const DEFAULT_BINDS: Record<string, string> = {
   KeyW: 'KeyW', KeyA: 'KeyA', KeyS: 'KeyS', KeyD: 'KeyD', ShiftLeft: 'ShiftLeft', Space: 'Space', ControlLeft: 'ControlLeft',
   KeyQ: 'KeyQ', KeyE: 'KeyE', KeyR: 'KeyR', KeyC: 'KeyC', KeyZ: 'KeyZ', KeyV: 'KeyV', KeyG: 'KeyG', KeyT: 'KeyT', KeyH: 'KeyH',
-  KeyF: 'KeyF', KeyN: 'KeyN', KeyB: 'KeyB', KeyJ: 'KeyJ', KeyK: 'KeyK', KeyM: 'KeyM', KeyX: 'KeyX', KeyU: 'KeyU', KeyY: 'KeyY',
+  KeyF: 'KeyF', KeyN: 'KeyN', KeyP: 'KeyP', KeyL: 'KeyL', KeyO: 'KeyO', KeyB: 'KeyB', KeyK: 'KeyK', KeyM: 'KeyM', KeyX: 'KeyX', KeyU: 'KeyU', KeyY: 'KeyY',
 };
 export const BIND_LABELS: Record<string, string> = {
   KeyW: 'FORWARD', KeyA: 'LEFT', KeyS: 'BACK', KeyD: 'RIGHT', ShiftLeft: 'SPRINT / HOLD BREATH', Space: 'JUMP / STAND', ControlLeft: 'PRONE',
   KeyQ: 'LEAN LEFT', KeyE: 'LEAN RIGHT', KeyR: 'RELOAD', KeyC: 'CROUCH', KeyZ: 'FIRE MODE', KeyV: 'DRONE / NIGHT VISION', KeyG: 'GRENADE',
-  KeyT: 'SMOKE', KeyH: 'BANDAGE / JAMMER', KeyF: 'INTERACT / VEHICLE', KeyN: 'NIGHT VISION / SUPPRESS', KeyB: 'FIRETEAM ASSAULT',
-  KeyJ: 'FIRETEAM FLANK', KeyK: 'FIRETEAM SMOKE', KeyM: 'TACTICAL MAP', KeyX: 'DETONATE / ARTY', KeyU: 'DRONE HANGAR', KeyY: 'CYCLE WEAPON',
+  KeyT: 'SMOKE', KeyH: 'BANDAGE / JAMMER', KeyF: 'INTERACT / VEHICLE', KeyN: 'NIGHT VISION', KeyP: 'FIRETEAM SUPPRESS',
+  KeyL: 'FIRETEAM HOLD', KeyO: 'FIRETEAM FLANK', KeyB: 'FIRETEAM ASSAULT', KeyK: 'FIRETEAM SMOKE', KeyM: 'TACTICAL MAP', KeyX: 'DETONATE / ARTY', KeyU: 'DRONE HANGAR', KeyY: 'CYCLE WEAPON',
 };
 export function loadBinds(): Binds { try { const o = JSON.parse(localStorage.getItem(BINDS_KEY) ?? '{}') as Binds; return o && typeof o === 'object' ? o : {}; } catch { return {}; } }
 export function saveBinds(b: Binds) { try { localStorage.setItem(BINDS_KEY, JSON.stringify(b)); } catch { /* private mode */ } }
@@ -97,7 +96,7 @@ export const STRIKE: Record<StrikeMode, { label: string; short: string; r: numbe
 };
 
 export class Game {
-  input: Input; audio = new Audio(); recorder: ClipRecorder; clipSeconds = DEFAULT_CLIP_SECONDS; player: Player; bul: Ballistics; projs: Projectiles; soldiers: Soldier[] = []; vehicles: Vehicle[] = []; drones: Drone[] = []; devices: Device[] = []; rags: Corpse[] = []; structs: Struct[] = []; private shrap: { p: THREE.Vector3; v: THREE.Vector3; life: number; dmg: number; by: Target | null }[] = []; mission: Mission | null = null; cfg!: GameConfig;
+  input: Input; audio = new Audio(); recorder: ClipRecorder; clipSeconds = DEFAULT_CLIP_SECONDS; player: Player; bul: Ballistics; projs: Projectiles; soldiers: Soldier[] = []; vehicles: Vehicle[] = []; drones: Drone[] = []; devices: Device[] = []; rags: Corpse[] = []; private shrap: { p: THREE.Vector3; v: THREE.Vector3; life: number; dmg: number; by: Target | null }[] = []; mission: Mission | null = null; cfg!: GameConfig;
   droneCfg: { airframe: DroneKind; payload: PayloadId; camera: CameraId } = (() => {
     const base = { airframe: 'fpv' as DroneKind, payload: 'pg7' as PayloadId, camera: 'analog' as CameraId };
     try {
@@ -169,7 +168,7 @@ export class Game {
     this.recorder?.cancel();
     if (this.transport) this.cancelTransport();
     for (const s of this.soldiers) s.remove(); this.soldiers = []; for (const v of this.vehicles) v.remove(); this.vehicles = []; for (const d of [...this.drones]) d.remove(); this.drones = []; for (const d of this.devices) this.w.scene.remove(d.group); this.devices = [];
-    for (const r of this.rags) { this.w.scene.remove(r.rig.mesh, r.rig.gun); r.rig.skel.dispose(); } this.rags = []; for (const s of this.structs) s.remove(); this.structs = []; this.shrap.length = 0; this.bul.clear(); this.projs.clear(); this.marks = []; this.artyQueue = []; this.smokes = []; this.fires = []; this.piloting = null; this.missilePilot = null; this.coverGrid.clear(); this.shared = [null, null]; this.audio.stopAll(); this.supplyGroup.clear(); this.supply = []; this.missionSpawned.clear(); this.playerBody = null; this.deathT = 0; this.w.fx.resetDecals();
+    for (const r of this.rags) { this.w.scene.remove(r.rig.mesh, r.rig.gun); r.rig.skel.dispose(); } this.rags = []; this.shrap.length = 0; this.bul.clear(); this.projs.clear(); this.marks = []; this.artyQueue = []; this.smokes = []; this.fires = []; this.piloting = null; this.missilePilot = null; this.coverGrid.clear(); this.shared = [null, null]; this.audio.stopAll(); this.supplyGroup.clear(); this.supply = []; this.missionSpawned.clear(); this.playerBody = null; this.deathT = 0; this.w.fx.resetDecals();
     // a fresh battle starts with a safed warhead and a clear screen
     this.nukeArm = false; this.nukePoint = null; this.nukeT = -1; this.nukeCd = 0; this.nukeFlash = 0; this.nukeCloud = null; this.panic = 0; this.w.post.u.white.value = 0;
     for (const m of this.strikes) m.dispose(); this.strikes = []; for (const b of this.bombers) b.dispose(); this.bombers = []; this.strikeMode = 'nuke'; this.shot = 0;
@@ -192,7 +191,6 @@ export class Game {
     v.root.add(g); const d: Device = { kind: 'veh', f, alive: true, pos: v.pos, vel: v.vel, tag, dev, group: g, deadT: 0, chest: (o: THREE.Vector3) => o.set(v.pos.x, v.pos.y + 2.6, v.pos.z) };
     const self = d; Object.defineProperty(d, 'alive', { get: () => v.alive }); const oh = v.hurt.bind(v); v.hurt = (dmg, pt, by, heat) => { oh(dmg, pt, by, heat); if (!v.alive) self.deadT = this.time; }; this.devices.push(d); return d;
   }
-  addStruct(kind: StructKind, x: number, z: number, yaw: number): Struct { const s = new Struct(this, kind, x, z, yaw); this.structs.push(s); return s; }
   /** Soldiers in the 16 m grid cells around a point, for cheap shrap hit tests. */
   private nearSoldiers(x: number, z: number, r: number): Soldier[] { const out: Soldier[] = []; for (let cx = Math.floor((x - r) / 16); cx <= (x + r) / 16; cx++) for (let cz = Math.floor((z - r) / 16); cz <= (z + r) / 16; cz++) { const a = this.grid.get(`${cx}|${cz}`); if (a) for (const s of a) if (s.alive && Math.hypot(s.pos.x - x, s.pos.z - z) < r) out.push(s); } return out;
   }
@@ -200,14 +198,18 @@ export class Game {
   private static WX: Record<string, number> = { clear: 1, rain: 0.8, snow: 0.86, fog: 0.6 };
   /** How well an unaided eye can pick a man out of the ground: sky and weather both cut into it. 1 = clear noon. */
   get sightK() { const c = this.cfg; if (!c) return 1; return clamp((Game.SKY[c.sky] ?? 1) * (Game.WX[c.weather] ?? 1), 0.07, 1); }
-  targets(f: 0 | 1): Target[] { const a: Target[] = []; for (const s of this.soldiers) if (s.alive && !s.inVeh && s.f !== f) a.push(s); for (const v of this.vehicles) if (v.alive && v.f !== f) a.push(v); for (const d of this.drones) if (!d.gone && d.alive && d.f !== f) a.push(d); for (const d of this.devices) if (d.alive && d.f !== f) a.push(d); for (const s of this.structs) if (s.alive && s.f !== f) a.push(s); if (f === 1 && this.player.alive) a.push(this.player); return a; }
+  targets(f: 0 | 1): Target[] { const a: Target[] = []; for (const s of this.soldiers) if (s.alive && !s.inVeh && s.f !== f) a.push(s); for (const v of this.vehicles) if (v.alive && v.f !== f) a.push(v); for (const d of this.drones) if (!d.gone && d.alive && d.f !== f) a.push(d); for (const d of this.devices) if (d.alive && d.f !== f) a.push(d); if (f === 1 && this.player.alive) a.push(this.player); return a; }
   /** LOS plus soft smoke occlusion; the target itself is not a static collider. */
   clear(a: THREE.Vector3, b: THREE.Vector3, _t?: Target) { if (!this.w.phys.los(a, b)) return false; for (const s of this.smokes) { if (s.t < 3) continue; const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = dx * dx + dy * dy + dz * dz; const k = clamp(((s.p.x - a.x) * dx + (s.p.y - a.y) * dy + (s.p.z - a.z) * dz) / L, 0, 1); const ex = a.x + dx * k - s.p.x, ey = a.y + dy * k - s.p.y, ez = a.z + dz * k - s.p.z; if (ex * ex + ey * ey * 0.3 + ez * ez < s.k * s.k) return false; } return true; }
   alert(s: Soldier, t: Target) {
     this.shared[s.f] = { p: t.pos.clone(), t: this.time };
     for (const o of this.soldiers) if (o !== s && o.alive && o.f === s.f && o.pos.distanceToSquared(s.pos) < 90 * 90) o.hearContact(t.pos, this.time); if (s.f === 0 && s.pos.distanceTo(this.player.pos) < 70 && Math.random() < 0.25) this.msg(`Fireteam: contact ${this.bearing(t.pos)}`, 'radio', 2); }
   threatDir(f: 0 | 1, p: THREE.Vector3) { const c = this.shared[f]; if (c && this.time - c.t < 30) return c.p; let best: Target | null = null, bd = 1e9; for (const t of this.targets(f)) { const d = t.pos.distanceToSquared(p); if (d < bd) { bd = d; best = t; } } return best?.pos ?? p.clone().add(V(f ? -200 : 200, 0, 0)); }
-  noise(p: THREE.Vector3, r: number, f: 0 | 1, who: Target | null) { for (const s of this.soldiers) { if (!s.alive || s.f === f || s.pos.distanceToSquared(p) > r * r) continue; if (s.aware < 0.8) { s.aware = 0.75; s.lastKnown.copy(p); s.lastT = this.time; if (!s.target && who) { s.target = who; s.seen = 0; } } } }
+  /** A sound carries direction and distance, not an exact tag. The soldier turns toward the noise, remembers
+   *  a *guess* of where the shooter probably is, and gains only partial awareness — he still has to spot the
+   *  target visually to lock on and fire accurately. This is what stops a distant sniper being pinpointed the
+   *  instant a round goes out. */
+  noise(p: THREE.Vector3, r: number, f: 0 | 1, who: Target | null) { for (const s of this.soldiers) { if (!s.alive || s.f === f || s.pos.distanceToSquared(p) > r * r) continue; if (s.aware < 0.95) { s.guess.copy(p); s.guessT = this.time; s.guessE = clamp(1 - s.pos.distanceTo(p) / Math.max(1, r), 0.2, 1); s.lastKnown.copy(p); s.lastT = this.time; s.aware = Math.min(0.95, s.aware + 0.34); if (!s.target && who) { s.target = who; s.seen = 0; } } } }
   private cgKey(x: number, z: number) { return `${Math.floor(x / 16)}|${Math.floor(z / 16)}`; }
   private buildCover() {
     const add = (p: THREE.Vector3) => { const k = this.cgKey(p.x, p.z); let a = this.coverGrid.get(k); if (!a) this.coverGrid.set(k, a = []); a.push(p); }; for (const p of this.w.build.cover) add(p.clone().setY(this.w.phys.floor(p.x, p.z, p.y + 2, 2)));
@@ -238,7 +240,6 @@ export class Game {
     }
     for (const v of this.vehicles) { if (v === who || v.f === f) continue; const t = v.ray(ox, oy, oz, dx, dy, dz, best, pad); if (t >= 0 && t < best) { best = t; out = { t, hit: (d, p, _dir, b) => { const heat = !b || (b as { pen?: number }).pen === undefined; v.hurt(d, p, who, heat); if (!heat) this.w.fx.impact('metal', p, V(-dx, -dy, -dz), 1); if (who === this.player) { this.player.hits++; if (v.type === 'uaz' || v.type === 'truck' || v.type === 'humvee') this.hitmark(false); } } }; } }
     for (const d of this.drones) { if (d.gone || d === who || d.f === f) continue; const t = sphere(d.pos.x, d.pos.y, d.pos.z, DRONE[d.type].r + 0.32 + pad); if (t >= 0 && t < best) { best = t; out = { t, hit: (dm, _p, _di) => { if (who === this.player) this.player.hits++; d.hurt(dm, who); } }; } }
-    for (const s of this.structs) { if (!s.alive) continue; const t = s.ray(ox, oy, oz, dx, dy, dz, best, pad); if (t >= 0 && t < best) { best = t; const ep = V(ox, oy, oz).addScaledVector(V(dx, dy, dz), t); out = { t, hit: (dm, _p) => s.hurt(dm * 0.5, ep, who) }; } }
     if (f === 1 && this.player.alive && who !== this.player && !this.player.veh ) { const h = this.player.eyeH(); for (const [hh, r, mul] of [[h - 0.06, 0.17, 1.4], [h * 0.68, 0.31, 1], [h * 0.3, 0.24, 0.7]] as const) { const t = sphere(this.player.pos.x, this.player.pos.y + hh, this.player.pos.z, r + pad); if (t >= 0 && t < best) { best = t; out = { t: t, hit: (d, _p, _di) => { this.w.fx.blood(V(ox, oy, oz).addScaledVector(V(dx, dy, dz), t), { x: dx, y: dy, z: dz }, 1.2); this.player.hurt(d * mul * this.dmgK, V(ox, oy, oz), who, 'gunfire'); } }; } } }
     else if (f === 1 && this.player.veh && this.player.veh.alive && who !== this.player.veh) { const v = this.player.veh; const t = v.ray(ox, oy, oz, dx, dy, dz, best, pad); if (t >= 0 && t < best) { best = t; out = { t, hit: (d, p, _di, b) => { const heat = !b || (b as { pen?: number }).pen === undefined; v.hurt(d, p, who, heat); if (!heat && Math.random() < 0.14) this.player.hurt(d * 0.35, p, who, 'spall'); } }; } }
     return out;
@@ -282,7 +283,6 @@ export class Game {
     for (const r of this.rags) if (!r.rag.asleep) { const d = r.rag.p[0].distanceTo(p); if (d < inj * 1.5) r.rag.blast(p, size * 120); }
     for (const v of this.vehicles) { if (!v.alive) continue; const d = v.chest(V()).distanceTo(p); if (d < inj * 1.8) { let dm = size * 220 / Math.max(2, d * d); if (v.type === 'tank' && d > 2.5) dm *= 0.25; v.hurt(dm, p, who, true); } }
     for (const d of this.drones) if (!d.gone && d.pos.distanceTo(p) < inj * 1.2) d.hurt(200 * (1 - d.pos.distanceTo(p) / (inj * 1.2)), who);
-    for (const s of this.structs) { const sd = s.pos.distanceTo(p); if (sd < inj * 1.8) { const dm = size * 260 / Math.max(2, sd * sd) * (sd < kill ? 1.7 : 0.8); s.hurt(dm, p, who, p); } }
     // shrapnel: only simulated near the listener (distant blasts are hidden by terrain anyway)
     if (!noFx && (who === this.player || p.distanceToSquared(this.w.cam.position) < 340 * 340)) { const n = clamp(Math.round((7 + 26 * size) * this.w.fx.quality), 0, 34); for (let i = 0; i < n; i++) { const a = rand(6.28), e = rand(-0.25, 1.3), sp = rand(18, 40) + size * rand(20, 55); this.shrap.push({ p: p.clone(), v: V(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)).multiplyScalar(sp), life: rand(0.5, 1.3), dmg: 22 + size * 55, by: who }); } if (this.shrap.length > 120) this.shrap.splice(0, this.shrap.length - 120); }
     const pd = this.player.chest(V()).distanceTo(p); if (pd < inj * 1.5 && !this.player.veh) { let dm = pd < kill ? 230 * (1 - pd / kill * 0.55) : 100 * (1 - (pd - kill) / (inj - kill)); if (!this.w.phys.los(p, this.player.pos)) dm *= 0.15; if (dm > 0) this.player.hurt(dm * 0.75, p, who, 'blast'); this.audio.concuss(clamp(1 - pd / (inj * 1.4), 0, 1) * 1.2); }
@@ -609,7 +609,6 @@ export class Game {
       v.hurt(d < NUKE.kill ? 9999 : d < NUKE.hot ? 700 * (1 - d / NUKE.hot) + 90 : 260 * (1 - d / (NUKE.inj * 1.15)), c, this.player, true);
     }
     for (const d of this.drones) if (!d.gone && d.pos.distanceTo(p) < NUKE.hot * 1.2) d.hurt(999, this.player);
-    for (const st of this.structs) { const sd = st.pos.distanceTo(p); if (sd < NUKE.hot * 1.5) st.hurt(sd < NUKE.kill ? 9999 : 800 * (1 - sd / (NUKE.hot * 1.5)), st.pos, this.player, p); }
     for (const r of this.rags) if (!r.rag.asleep) r.rag.blast(p, 500);
     // you do not get a front-row seat for free
     const pd = this.player.pos.distanceTo(p);
@@ -760,7 +759,6 @@ export class Game {
     this.addVehicle('tank', this.groundNear(base, rnd, 50), rnd() * Math.PI * 2, 0).driver = null;
     for (let i = 0; i < 3; i++) { const p = this.groundNear(base, rnd, 180), d = new Drone(this, i === 2 ? 'bomber' : 'fpv', V(p.x, 45, p.z), rnd() * Math.PI * 2, 1, true); this.drones.push(d); }
     // Props follow the randomized deployment instead of anchoring the battle to West Trench Line.
-    for (const [dx, dz, k] of [[150, 26, 'barn'], [38, -138, 'house'], [-126, 164, 'tower']] as const) { const q = base.clone().add(V(dx, 0, dz)); this.addStruct(k, q.x, q.z, this.player.yaw); }
     this.msg('Free battle is live across the trench line. All systems unlocked.', 'info', 5);
   }
   /** Keep the transport hull on dry ground and out of the trench it is delivering the player to. */
@@ -840,10 +838,9 @@ export class Game {
     }
     else if (cmd === 'friendlytank') { const v = this.addVehicle('tank', V(p.x + f.x * 8, 0, p.z + f.z * 8), this.player.yaw, 0); v.driver = null; v.settle(1); }
     else if (cmd === 'hostiletank' || cmd === 'hostilebmp' || cmd === 'hostilehumvee') { const v = this.addVehicle(cmd.slice(7) as VehKind, flat, this.player.yaw, 1); v.order = { p: p.clone(), r: 14 }; }
-    else if (cmd === 'barn' || cmd === 'house' || cmd === 'tower') { this.addStruct(cmd as StructKind, flat.x, flat.z, this.player.yaw); this.msg('Destructible structure deployed', 'info'); }
     else if (cmd === 'arty') { for (let i = 0; i < 10; i++) this.artyQueue.push({ p: at.clone().add(V(gauss() * 18, 0, gauss() * 18)), t: 2.5 + i * 0.5, f: 1 }); this.msg('Fire mission on your position. Take cover.', 'warn'); }
     else if (cmd === 'hostilefpv') { const d = new Drone(this, 'fpv', at.clone().add(V(0, 30, 0)), this.player.yaw, 1, true); this.drones.push(d); }
-    else if (cmd === 'clear') { for (const s of this.soldiers) if (s.alive) s.die(null, null, 0, null); for (const v of this.vehicles) if (v.alive && v.driver !== 'player') v.destroy(null); for (const d of this.drones) d.remove(); for (const s of this.structs) s.remove(); this.structs = []; }
+    else if (cmd === 'clear') { for (const s of this.soldiers) if (s.alive) s.die(null, null, 0, null); for (const v of this.vehicles) if (v.alive && v.driver !== 'player') v.destroy(null); for (const d of this.drones) d.remove(); }
     else if (cmd === 'god') { this.god = !this.god; this.msg('Invulnerability ' + (this.god ? 'ON' : 'OFF'), 'info'); }
     else if (cmd === 'ammo') { this.infinite = !this.infinite; this.msg('Infinite ordnance ' + (this.infinite ? 'ON' : 'OFF'), 'info'); }
     else if (cmd === 'heal') { this.player.hp = 100; this.player.bleed = 0; }
@@ -938,7 +935,7 @@ export class Game {
     }
     if (I.hit('KeyV') && this.piloting) { const d = this.piloting; if (d.type === 'fpv' || d.type === 'fiber') { d.acro = !d.acro; this.msg(d.acro ? 'ACRO MODE · W/S throttle · mouse rates' : 'STABILISED MODE', 'info', 3); } }
     if (I.hit('KeyG') && this.piloting) this.markAtReticle(); if (I.hit('KeyX')) { const mm = this.missilePilot; if (mm) mm.blow(mm.pos); else if (this.piloting && (this.piloting.type === 'fpv' || this.piloting.type === 'fiber')) this.detonate(); else if (this.piloting) this.callArty(); }
-    if (I.hit('KeyB')) this.orderSquad('attack'); if (I.hit('KeyN')) this.orderSquad('suppress'); if (I.hit('KeyJ')) this.orderSquad('flank'); if (I.hit('KeyH')) this.orderSquad('hold'); if (I.hit('KeyK')) this.orderSquad('smoke'); if (I.hit('KeyC') && !this.piloting && this.mission?.def.arty && I.down('ShiftLeft')) this.callArty(); if (I.hit('F6') && this.cfg.mode === 'sandbox') this.onPause?.('sandbox');
+    if (I.hit('KeyB')) this.orderSquad('attack'); if (I.hit('KeyP')) this.orderSquad('suppress'); if (I.hit('KeyO')) this.orderSquad('flank'); if (I.hit('KeyL')) this.orderSquad('hold'); if (I.hit('KeyK')) this.orderSquad('smoke'); if (I.hit('KeyC') && !this.piloting && this.mission?.def.arty && I.down('ShiftLeft')) this.callArty(); if (I.hit('F6') && this.cfg.mode === 'sandbox') this.onPause?.('sandbox');
     if (I.hit('Escape')) this.pause(); if (I.hit('KeyM') || I.hit('Tab')) this.onPause?.('map'); if (I.hit('KeyU')) this.onPause?.('hangar');
     if (this.piloting) this.pilotInput(dt); this.ghostBody(dt); this.player.update(dt); if (this.dead) this.deathCam(dt); this.updateHint();
     this.regrid(); const near = this.nearBuf; near.length = 0; for (const s of this.soldiers) if (s.alive) near.push(s); near.sort((a, b) => a.pos.distanceToSquared(this.player.pos) - b.pos.distanceToSquared(this.player.pos)); let n = 0; for (const s of near) { const d2 = s.pos.distanceToSquared(this.player.pos); if (!s.alive) continue; const dd = Math.sqrt(d2); if (dd > 950) continue; const every = dd < 300 ? 1 : dd < 500 ? 2 : 5; if ((this.tick + s.id) % every) continue; s.update(dt * every); if (++n > 64) break; }
@@ -955,12 +952,10 @@ export class Game {
       if (s.p.y < f) { s.p.y = f; if (s.v.y < -1) this.w.fx.spawn(4, s.p.x, s.p.y, s.p.z, rand(-3, 3), rand(1, 4), rand(-3, 3), 0.12, 0.03, 0.08, 0.6, 0.5, 0.4, 1, 4, 0.5, 0, 0); s.v.y = -s.v.y * 0.25; s.v.x *= 0.5; s.v.z *= 0.5; s.life -= 0.35; }
       const r = 0.6; let gone = false;
       if (this.player.alive && !this.player.veh && this.player.pos.distanceToSquared(s.p) < r * r) { this.player.hurt(s.dmg, s.p, s.by, 'shrapnel'); gone = true; }
-      else for (const st of this.structs) if (st.alive && st.pos.distanceToSquared(s.p) < (st.size.x * 0.62 + 0.6) ** 2) { st.hurt(s.dmg, s.p, s.by); gone = true; break; }
       if (!gone) for (const v of this.vehicles) if (v.alive && v.contains(s.p, 0.35)) { v.hurt(s.dmg, s.p, s.by, false); gone = true; break; }
       if (!gone) for (const so of this.nearSoldiers(s.p.x, s.p.z, r)) { so.hurt(s.dmg, s.p, V(0, 1, 0), s.by, 'body'); gone = true; break; }
       if (gone) this.shrap.splice(i, 1);
     }
-    for (const s of this.structs) { s.update(dt); s.cull(this.w.cam.position); }
     if (this.piloting) { const d = this.piloting; d.camera(this.w.cam); this.w.cam.fov = d.external ? 58 : d.type === 'recon' || d.type === 'bomber' ? 62 / d.zoom : DRONE[d.type].fov; this.w.cam.updateProjectionMatrix(); this.w.post.u.sig.value = d.sig; }
     else if (this.missilePilot) this.missilePilot.camera(this.w.cam);
     this.cullT -= dt; if (this.cullT < 0) { this.cullT = 0.5; this.audio.bed('amb_wind', this.w.sky.weather === 'rain' ? 0.12 : 0.24); this.audio.bed('amb_rain', this.w.sky.weather === 'rain' ? 0.5 : 0); this.audio.bed('amb_field', this.w.sky.weather === 'clear' ? 0.08 : 0); this.audio.bed('amb_battle', this.cfg.mode === 'sandbox' ? 0.1 : 0.14); this.audio.bed('amb_fire', this.night ? 0.04 : 0.06); }

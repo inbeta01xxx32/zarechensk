@@ -52,7 +52,7 @@ export function TouchControls({ game, onPause }: { game: Game; onPause: () => vo
     <button className="tbtn" style={{ left: '70%', top: '80%' }} onPointerDown={e => { e.preventDefault(); I.press('Space'); }} onPointerUp={() => I.release('Space')}>SPRINT</button>
     <button className="tbtn small" style={{ left: '85%', top: '24%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyC'); }}>CROUCH</button>
     <button className="tbtn small" style={{ left: '54%', top: '20%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyB'); }}>ASSAULT</button>
-    <button className="tbtn small" style={{ left: '66%', top: '20%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyN'); }}>SUPPRESS</button>
+    <button className="tbtn small" style={{ left: '66%', top: '20%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyP'); }}>SUPPRESS</button>
     <button className="tbtn small" style={{ left: '78%', top: '20%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyM'); }}>MAP</button>
     <button className="tbtn small" style={{ left: '54%', top: '88%' }} onPointerDown={e => { e.preventDefault(); buzz(); I.tap('KeyV'); }}>DRONE</button>
     <button className="tbtn icon" style={{ right: '3%', top: 'max(3%,env(safe-area-inset-top))' }} onPointerDown={e => { e.preventDefault(); onPause(); }}>❚❚</button>
