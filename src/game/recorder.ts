@@ -93,18 +93,20 @@ export class ClipRecorder {
     const duration = clampClipSeconds(seconds);
     let stream: MediaStream, manual = false;
     try {
-      // Manual frames avoid duplicate captures and let the render loop hand off each completed
-      // WebGL frame. Some browsers only implement automatic canvas capture, so retain that path.
-      stream = this.canvas.captureStream(0);
-      const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
-      manual = typeof track?.requestFrame === 'function';
-      if (!manual) {
-        for (const track of stream.getTracks()) track.stop();
-        stream = this.canvas.captureStream(CLIP_FRAME_RATE);
-      }
+      // Let the browser drive canvas capture at the encoder rate. This avoids a synchronous
+      // requestFrame() handoff on every rendered frame, which can stall the game loop.
+      stream = this.canvas.captureStream(CLIP_FRAME_RATE);
     } catch {
-      try { stream = this.canvas.captureStream(CLIP_FRAME_RATE); manual = false; }
-      catch { this.onError?.('Could not capture the game canvas'); return false; }
+      // Some browsers only expose manual canvas capture. Retain that path as a fallback.
+      try {
+        stream = this.canvas.captureStream(0);
+        const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
+        manual = typeof track?.requestFrame === 'function';
+        if (!manual) {
+          for (const track of stream.getTracks()) track.stop();
+          stream = this.canvas.captureStream(CLIP_FRAME_RATE);
+        }
+      } catch { this.onError?.('Could not capture the game canvas'); return false; }
     }
     const audio = this.audio?.captureAudio() ?? null;
     if (audio) for (const track of audio.getAudioTracks()) {
@@ -162,14 +164,13 @@ export class ClipRecorder {
     return true;
   }
 
-  /** Hand the latest rendered canvas frame to the encoder, at most 30 times per second. */
+  /** Manual fallback only; normal recording is driven by the browser's canvas capture track. */
   captureFrame(): void {
     const s = this.session;
-    if (!s || s.saving || s.cancelled || s.finalized || s.recorder.state !== 'recording') return;
+    if (!s || !s.manual || s.saving || s.cancelled || s.finalized || s.recorder.state !== 'recording') return;
     const now = performance.now();
     if (now - s.lastFrame < 1000 / CLIP_FRAME_RATE) return;
     s.lastFrame = now;
-    if (!s.manual) return;
     const track = s.stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
     if (!track || typeof track.requestFrame !== 'function') return;
     try { track.requestFrame(); } catch { /* the track may have been stopped during cleanup */ }

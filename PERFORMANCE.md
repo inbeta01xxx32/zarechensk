@@ -56,7 +56,7 @@ returns when the clip ends.
 | --- | --- |
 | a high-DPI canvas could give the encoder a very large frame | capture is capped at **426×240 (approximately 240p)**; the normal render size returns when the clip ends |
 | the gameplay image should remain recognizable | no pixelation, added grain/vignette or recording-only quality downgrade; the selected preset stays active and the existing tone mapper handles highlights |
-| encoding competed with the renderer | capture is capped at **30 fps**, with **VP8-first** codec selection and a low **500 kbps** target |
+| encoding competed with the renderer | browser-driven canvas capture is capped at **30 fps**, with **VP8-first** codec selection and a low **500 kbps** target; manual frame handoff is only a fallback |
 
 Stopping, cancelling or failing to start a clip restores the normal render size and lens treatment and
 disconnects the audio capture tap. The 2–60 second duration control, early stop, automatic stop and browser
