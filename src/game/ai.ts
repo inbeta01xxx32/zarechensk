@@ -82,10 +82,9 @@ export class Soldier implements Target {
     cand.sort((a, b) => a[0] - b[0]); for (const [s, t] of cand) { if (tested++ > 3) break; t.chest(Bv); if (g.clear(e, Bv, t)) { best = t; bs = s; break; } if (t.kind === 'man' || t.kind === 'me') { Bv.y += 0.42; if (g.clear(e, Bv, t)) { best = t; bs = s; break; } } } void bs;
     if (best) { if (best !== this.target) this.acq = rand(0.35, 0.95) * this.skill * (this.aware > 0.5 ? 0.55 : 1.25) * (g.night ? 1.5 : 1) * (best.kind === 'veh' ? 2.6 : best.kind === 'air' ? 2.2 : 1); this.target = best; this.seen = 1; this.lastKnown.copy(best.pos); this.lastT = g.time; this.guess.copy(best.pos); this.guessT = g.time; if (this.aware < 1) { // a sighting must hold for a moment before it becomes a confirmed, squad-shareable contact
         this.spotT += dt; const need = 1 / this.spotTime;
-        if (this.spotT >= need || this.aware > 0.8) { this.aware = 1; g.alert(this, best); } else this.aware = Math.max(this.aware, 0.6); } else g.alert(this, best); this.aware = 1; } else { this.seen = 0; if (this.target && (g.time - this.lastT > 9 || !this.target.alive)) this.target = null; }
+        if (this.spotT >= need || this.aware > 0.8) { this.aware = 1; this.spotT = 0; g.alert(this, best); } else this.aware = Math.max(this.aware, 0.6); } else { this.aware = 1; this.spotT = 0; g.alert(this, best); } } else { this.seen = 0; this.spotT = 0; if (this.target && (g.time - this.lastT > 9 || !this.target.alive)) this.target = null; }
     // a guess fades: without fresh evidence the remembered "probably there" loses confidence and is abandoned
     if (this.guessT > -9 && g.time - this.guessT > 8) { this.guessT = -9; }
-    this.spotT = Math.max(0, this.spotT - dt);
   }
   private decide() {
     const g = this.g, o = this.order;
