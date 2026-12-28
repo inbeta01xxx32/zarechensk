@@ -48,17 +48,19 @@ cells over 12 000 points.
 
 ## F4 clip recording
 
-Clip recording keeps the player's selected gameplay preset and post-processing. Only the temporary
-capture dimensions and encoder settings change.
+Clip recording keeps the player's selected gameplay preset and post-processing. A restrained wide-angle
+lens warp and a small exposure lift give the capture a believable action-camera feel; normal rendering
+returns when the clip ends.
 
 | recording cost | what it does now |
 | --- | --- |
 | a high-DPI canvas could give the encoder a very large frame | capture is capped at **426×240 (approximately 240p)**; the normal render size returns when the clip ends |
-| the gameplay image should remain recognizable | no pixelation filter or colour-grade overlay is applied, and the selected quality preset stays active |
+| the gameplay image should remain recognizable | no pixelation, added grain/vignette or recording-only quality downgrade; the selected preset stays active and the existing tone mapper handles highlights |
 | encoding competed with the renderer | capture is capped at **30 fps**, with **VP8-first** codec selection and a low **500 kbps** target |
 
-Stopping, cancelling or failing to start a clip restores the normal render size and disconnects the audio
-capture tap. The 2–60 second duration control, early stop, automatic stop and browser download are unchanged.
+Stopping, cancelling or failing to start a clip restores the normal render size and lens treatment and
+disconnects the audio capture tap. The 2–60 second duration control, early stop, automatic stop and browser
+download are unchanged.
 These are overhead reductions rather than a hardware benchmark; check the result on the target device as well.
 
 ## Build shapes
