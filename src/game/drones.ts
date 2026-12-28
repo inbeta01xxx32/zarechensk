@@ -45,6 +45,9 @@ export class Drone implements Target {
   kind = 'air' as const; pos: THREE.Vector3; vel = V(); q = new THREE.Quaternion(); alive = true; hp: number; root = new THREE.Group(); private rot: THREE.Mesh[] = []; private propeller: THREE.Mesh | null = null; private propDisc: THREE.Mesh | null = null; private propDiscMat: THREE.MeshBasicMaterial | null = null; private propAngle = 0; batt: number; sig = 1; private lost = 0; loop: ReturnType<Game['audio']['loop']>; drops: number; yaw: number; pitch = 0; age = 0; piloted = false; external = false; thr = 0.35; acro = false; zoom = 1; thermal = false; private fall = false; spin = V(); target: Target | null = null; private wp: THREE.Vector3 | null = null; private phase: 'climb' | 'cruise' | 'dive' = 'climb'; private seed = rand(100); private line: THREE.Line | null = null; private ln = 0; marked = 0; private scan = 0; jam = 0; gone = false; dropCd = 0;
   payload: PayloadId = 'pg7'; payloadCount = 1; camBay: CameraId = 'analog'; voltage = 16.8; rssi = 99; lq = 100; flightTime = 0; distOp = 0; vs = 0;
   constructor(public g: Game, public type: DroneKind, p: THREE.Vector3, yaw: number, public f: 0 | 1, public ai = false) {
+    // A hostile strike airframe is an attack aircraft, not a passive quad. Do not let a missed
+    // spawn argument silently turn an enemy FPV/fibre drone into a recon-style hover.
+    this.ai = ai || (f === 1 && (type === 'fpv' || type === 'fiber'));
     const D = DRONE[type]; this.pos = p.clone(); this.yaw = yaw; this.hp = D.hp; this.batt = D.batt; this.drops = D.drops; const pl = PAYLOADS[this.payload]; this.payloadCount = pl.count;
     const m = droneModel(type), b = new THREE.Mesh(m.body, mats.drone); b.castShadow = true; this.root.add(b);
     if (type === 'shahed' && m.propeller) {
@@ -111,9 +114,29 @@ export class Drone implements Target {
   camera(cam: THREE.PerspectiveCamera) { const D = DRONE[this.type]; if (this.external) { const f = V(0, 0, -1).applyQuaternion(this.q); cam.position.copy(this.pos).addScaledVector(f, -11).y += 4; cam.quaternion.copy(this.q).multiply(Bq.setFromAxisAngle(V(1, 0, 0), -0.18)); return; } const strike = this.type === 'fpv' || this.type === 'fiber'; if (strike) { cam.position.set(0, 0.05, -0.16).applyQuaternion(this.q).add(this.pos); if (this.acro) cam.quaternion.copy(this.q).multiply(Bq.setFromAxisAngle(V(1, 0, 0), 0.52)); else { const e = new THREE.Euler().setFromQuaternion(this.q, 'YXZ'); cam.quaternion.setFromEuler(E.set(this.pitch + e.x * 0.25, this.yaw, e.z * 0.8, 'YXZ')); } const j = 0.0016 * (0.4 + this.vel.length() / D.max); cam.quaternion.multiply(Bq.setFromEuler(E.set(gauss() * j, gauss() * j, gauss() * j))); } else { cam.position.copy(this.pos).y -= 0.1; const t = this.g.time; const w = 0.0012 / Math.sqrt(this.zoom); cam.quaternion.setFromEuler(E.set(this.pitch + Math.sin(t * 1.7) * w, this.yaw + Math.sin(t * 1.3) * w, 0, 'YXZ')); } }
 
   private pilot(dt: number, agl: number, wind: THREE.Vector3) {
-    const g = this.g, D = DRONE[this.type]; this.scan -= dt; if (this.scan < 0) { this.scan = 0.5; if (!this.target?.alive) { this.target = null; let bs = 1e9; for (const t of g.targets(this.f)) { if (!t.alive || t.kind === 'air') continue; const d = t.pos.distanceTo(this.pos) * (t.kind === 'veh' ? 0.5 : 1) * (t === g.player ? 0.75 : 1) + rand(40); if (d < bs && d < 900) { bs = d; this.target = t; } } } } const t = this.target; const want = V(); if (!t) { want.set(Math.sin(g.time * 0.4) * 6, agl < 28 ? 3 : 0, Math.cos(g.time * 0.4) * 6); if (this.age > 60) this.fall = true; }
-    else { const tp = t.chest(V()); const d = tp.distanceTo(this.pos), hd = Math.hypot(tp.x - this.pos.x, tp.z - this.pos.z); if (this.phase === 'climb' && agl > 17) this.phase = 'cruise'; if (this.phase === 'cruise' && hd < 62 && g.clear(this.pos, tp, t)) { this.phase = 'dive'; if (t === g.player) g.warnDrone(); } if (this.phase === 'dive' && (hd > 95 || this.pos.y < tp.y - 3)) this.phase = 'climb';
-      if (this.phase === 'climb') want.set((tp.x - this.pos.x) / hd * 7, 9, (tp.z - this.pos.z) / hd * 7); else if (this.phase === 'cruise') { want.set((tp.x - this.pos.x) / hd * 19, clamp(24 - agl, -4, 6), (tp.z - this.pos.z) / hd * 19); if (this.wp) want.add(this.wp); } else { const tt = d / 21; tp.addScaledVector(t.vel, tt * 0.8); const w = 0.8 + d * 0.035; tp.x += (noise(g.time * 1.3, this.seed) - 0.5) * w * 2; tp.z += (noise(this.seed, g.time * 1.3) - 0.5) * w * 2; want.copy(tp).sub(this.pos).normalize().multiplyScalar(D.max * 0.74); } if (this.phase === 'dive' && d < 1.5) { this.boom(this.pos); return; } }
+    const g = this.g, D = DRONE[this.type], strike = this.type === 'fpv' || this.type === 'fiber';
+    this.scan -= dt; if (this.scan < 0) {
+      this.scan = 0.5;
+      const targetOutOfRange = strike && (this.target?.pos.distanceTo(this.pos) ?? Infinity) > D.range;
+      if (!this.target?.alive || targetOutOfRange) {
+        this.target = null; if (strike) this.phase = 'climb'; let bs = 1e9;
+        for (const t of g.targets(this.f)) {
+          if (!t.alive || t.kind === 'air') continue;
+          const distance = t.pos.distanceTo(this.pos), d = distance * (t.kind === 'veh' ? 0.5 : 1) * (t === g.player ? 0.75 : 1) + rand(40);
+          // Strike drones use their airframe's full engagement range; recon keeps its old scan.
+          if (d < bs && (strike ? distance < D.range : d < 900)) { bs = d; this.target = t; }
+        }
+      }
+    }
+    const t = this.target; const want = V(); if (!t) { want.set(Math.sin(g.time * 0.4) * 6, agl < 28 ? 3 : 0, Math.cos(g.time * 0.4) * 6); if (this.age > 60) this.fall = true; }
+    else {
+      const tp = t.chest(V()), d = tp.distanceTo(this.pos), hd = Math.max(0.001, Math.hypot(tp.x - this.pos.x, tp.z - this.pos.z));
+      if (this.phase === 'climb' && agl > 17) this.phase = 'cruise';
+      // Strike drones pursue an acquired target through cover; impact handling resolves the collision.
+      // Recon retains its clear-line requirement before committing to a dive.
+      if (this.phase === 'cruise' && hd < 62 && (strike || g.clear(this.pos, tp, t))) { this.phase = 'dive'; if (t === g.player) g.warnDrone(); }
+      if (this.phase === 'dive' && (hd > 95 || this.pos.y < tp.y - 3)) this.phase = 'climb';
+      if (this.phase === 'climb') want.set((tp.x - this.pos.x) / hd * 7, 9, (tp.z - this.pos.z) / hd * 7); else if (this.phase === 'cruise') { want.set((tp.x - this.pos.x) / hd * 19, clamp(24 - agl, -4, 6), (tp.z - this.pos.z) / hd * 19); if (this.wp) want.add(this.wp); } else { const tt = d / 21; tp.addScaledVector(t.vel, tt * 0.8); const w = 0.8 + d * 0.035; tp.x += (noise(g.time * 1.3, this.seed) - 0.5) * w * 2; tp.z += (noise(this.seed, g.time * 1.3) - 0.5) * w * 2; want.copy(tp).sub(this.pos).normalize().multiplyScalar(D.max * 0.74); } if (this.phase === 'dive' && d < 1.5) { this.boom(this.pos, strike); return; } }
     want.addScaledVector(wind, 0.7); const a = want.sub(this.vel), al = a.length(); a.multiplyScalar(Math.min(D.acc * 0.85, al * 2.6) / (al || 1)); this.vel.addScaledVector(a, dt); this.acc = a.length(); const h = Math.atan2(-this.vel.x, -this.vel.z); this.yaw += wrapPi(h - this.yaw) * Math.min(1, dt * 5); const loc = a.applyAxisAngle(UP, -this.yaw); E.set(clamp(loc.z * 0.05 - this.vel.length() * 0.014, -0.9, 0.7), this.yaw, clamp(-loc.x * 0.05, -0.8, 0.8), 'YXZ'); this.q.slerp(Cq.setFromEuler(E), 1 - Math.exp(-8 * dt));
   }
   drop() {
