@@ -114,7 +114,7 @@ export class Game {
   private sandboxRnd: () => number = Math.random; private sandboxDeployment: SandboxDeployment | null = null; transport: TransportCutscene | null = null;
   // ── strategic strike
   nukeArm = false; nukePoint: THREE.Vector3 | null = null; nukeT = -1; nukeCd = 0; nukeFlash = 0; panic = 0; strikeMode: StrikeMode = 'nuke'; strikes: Missile[] = []; bombers: Bomber[] = []; shot = 0; private nukeBeep = 0; private warBed = 1; private nukeCloud: { p: THREE.Vector3; t: number } | null = null; private nukeColT = 0;
-  marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; /** the last forty transmissions, newest last: the radio log panel reads this */ radioLog: { text: string; kind: string; at: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number; at: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
+  marks: { p: THREE.Vector3; id: number; tag?: string; t: number }[] = []; /** the last forty transmissions, newest last: the radio log panel reads this */ radioLog: { text: string; kind: string; at: number }[] = []; private markId = 1; selectedMark = 0; artyCd = 0; private artyQueue: { p: THREE.Vector3; t: number; f: 0 | 1; done?: boolean }[] = []; private coverGrid = new Map<string, THREE.Vector3[]>(); private grid = new Map<string, Soldier[]>(); private cullT = 0; private battleT = 0; private freeT = 0; private hitT = 0; private hitKill = false; shakeV = 0; boreHit: THREE.Vector3 | null = null; private last = 0; private raf = 0; private hudT = 0; onHud?: () => void; onEnd?: (win: boolean) => void; onPause?: (tab?: string) => void; private messages: { text: string; kind: string; t: number; at: number }[] = []; map!: HTMLCanvasElement; mapImg!: HTMLCanvasElement; nvg = false; terrainGrid = false; deathWhy = ''; private missionSpawned = new Set<Spawn>(); supply: THREE.Vector3[] = []; private supplyGroup = new THREE.Group();
   constructor(public w: World) {
     this.input = new Input(w.gl.domElement);
     this.recorder = new ClipRecorder(w.gl.domElement, this.audio);
@@ -1014,8 +1014,35 @@ export class Game {
   private makeMap() {
     if (this.map) return; const S = 1024, c = this.mapImg = document.createElement('canvas'); c.width = c.height = S; const ctx = c.getContext('2d')!, im = ctx.createImageData(S, S), L = this.w.land; for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = (i / S - 0.5) * 4096, z = (j / S - 0.5) * 4096, h = L.baseAt(x, z), k = (j * S + i) * 4; let r = 74, g = 76, b = 52; const f = L.ctrlAt(x, z, 2) / 255; r = r * (1 - f) + 42 * f; g = g * (1 - f) + 62 * f; b = b * (1 - f) + 35 * f; if (h < 5.2) { r = 47; g = 67; b = 74; } if (L.ctrlAt(x, z, 0) > 100) { r = g = b = 92; } const sh = clamp(0.82 + (L.baseAt(x + 8, z - 8) - h) * 0.03, 0.55, 1.2); im.data[k] = r * sh; im.data[k + 1] = g * sh; im.data[k + 2] = b * sh; im.data[k + 3] = 255; } ctx.putImageData(im, 0, 0); ctx.strokeStyle = '#b4a88c'; ctx.lineWidth = 1.2; for (const r of ROADS) { ctx.beginPath(); r.pts.forEach((p, i) => i ? ctx.lineTo((p[0] / 4096 + 0.5) * S, (p[1] / 4096 + 0.5) * S) : ctx.moveTo((p[0] / 4096 + 0.5) * S, (p[1] / 4096 + 0.5) * S)); ctx.stroke(); } this.map = document.createElement('canvas');
   }
+  /** Coarse terrain grid for aiming artillery / strikes; toggled from the map panel. Drawn on the full map only so the minimap stays readable. */
+  private drawTerrainGrid(ctx: CanvasRenderingContext2D, W: number, H: number) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,240,210,0.28)';
+    ctx.lineWidth = 1;
+    const cell = 512; // one grid square = 512 m
+    for (let x = -2048; x <= 2048; x += cell) {
+      const sx = (x / 4096 + 0.5) * W;
+      ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke();
+    }
+    for (let z = -2048; z <= 2048; z += cell) {
+      const sy = (z / 4096 + 0.5) * H;
+      ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke();
+    }
+    // origin crosshair + numeric labels every 1 km so coordinates can be read off the map
+    ctx.fillStyle = 'rgba(255,240,210,0.5)';
+    ctx.font = '10px monospace';
+    for (let x = -2048; x <= 2048; x += 1024) {
+      const sx = (x / 4096 + 0.5) * W;
+      ctx.fillText(`${x}`, sx + 3, H - 4);
+    }
+    for (let z = -2048; z <= 2048; z += 1024) {
+      const sy = (z / 4096 + 0.5) * H;
+      ctx.fillText(`${z}`, 4, sy - 3);
+    }
+    ctx.restore();
+  }
   drawMap(c: HTMLCanvasElement, full: boolean) {
-    const ctx = c.getContext('2d')!, W = c.width, H = c.height; ctx.clearRect(0, 0, W, H); const p = this.player.pos; if (full) { ctx.drawImage(this.mapImg, 0, 0, W, H); } else { const R = 190; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-0); ctx.drawImage(this.mapImg, (p.x / 4096 + 0.5) * 1024 - R / 4, (p.z / 4096 + 0.5) * 1024 - R / 4, R / 2, R / 2, -W / 2, -H / 2, W, H); ctx.restore(); }
+    const ctx = c.getContext('2d')!, W = c.width, H = c.height; ctx.clearRect(0, 0, W, H); const p = this.player.pos; if (full) { ctx.drawImage(this.mapImg, 0, 0, W, H); if (this.terrainGrid) this.drawTerrainGrid(ctx, W, H); } else { const R = 190; ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-0); ctx.drawImage(this.mapImg, (p.x / 4096 + 0.5) * 1024 - R / 4, (p.z / 4096 + 0.5) * 1024 - R / 4, R / 2, R / 2, -W / 2, -H / 2, W, H); ctx.restore(); }
     const xy = (x: number, z: number): [number, number] => full ? [(x / 4096 + 0.5) * W, (z / 4096 + 0.5) * H] : [W / 2 + (x - p.x) * W / 380, H / 2 + (z - p.z) * W / 380];
     if (full) { ctx.font = '12px monospace'; for (const q of POIS) { const [x, y] = xy(q.x, q.z); ctx.fillStyle = '#e0dcc9'; ctx.fillText(q.name.toUpperCase(), x + 5, y - 4); } }
     const tri = (x: number, y: number, col: string, s = 3) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x - s, y + s); ctx.lineTo(x + s, y + s); ctx.fill(); }; for (const s of this.soldiers) if (s.alive && (s.f === 0 || s.marked > 0 || full)) { const [x, y] = xy(s.pos.x, s.pos.z); tri(x, y, s.f ? '#e46a5a' : '#8fd3e8', full ? 3 : 4); }

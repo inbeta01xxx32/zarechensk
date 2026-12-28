@@ -1,5 +1,31 @@
 # Changelog
 
+## Round 10 — sightings hold before they alert, a terrain grid, and a compass heading
+
+### A sighting actually has to hold now
+
+The non-omniscient AI from Round 9 had a regression: the confirmation gate that was meant to make a visual
+contact "hold for a moment before it becomes a confirmed, squad-shareable contact" was dead code. The
+hold timer was added and subtracted in the same call, and a trailing `aware = 1` forced every soldier to
+full awareness the instant it glimpsed you, so the whole fireteam was alerted on the first frame of sight —
+the exact behaviour Round 9 set out to remove.
+
+* **The hold accumulates.** `spotT` now only ticks up during continuous observation and is reset when the
+  target is lost, so a real, sustained glimpse confirms and alerts, while a flicker does not.
+* **Confirmation is real.** The `aware = 1` that bypassed the gate is gone; a soldier only reaches full
+  awareness (and shares the contact) after holding the sighting, exactly as designed.
+
+### A terrain grid on the full map
+
+Aiming artillery or a strike on the big map is a guessing game without coordinates. A **GRID** toggle
+(button on the map orders panel) draws a 512 m terrain grid with kilometre labels on the full map, so you
+can read off a grid square and place an aim point precisely. The minimap stays clean.
+
+### A compass heading on the map label
+
+The map label now reads `GRID <x> <z> · HDG <bearing>°`, so you always know your heading for navigation
+and for calling in fire without glancing at the compass.
+
 ## Round 9 — non-omniscient AI, honest blind fire, clean hotkeys, no destructible buildings
 
 ### NPCs no longer know where you are the instant you shoot
